@@ -4,7 +4,7 @@ description: Reason about stale reads, session guarantees, causal order, lineari
 category: distributed-systems
 level: intermediate
 status: evolving
-lastVerified: 2026-11-05
+lastVerified: 2026-11-29
 reviewAfterDays: 180
 topics: [distributed-systems, consistency, replication, stale-reads, linearizability]
 prerequisites: [partial-failure, delivery-semantics, database-replication]
@@ -61,6 +61,12 @@ Separate these dimensions:
 | Isolation | How do concurrent transactions appear to interact? |
 
 **Consistency and isolation are related but not interchangeable.** Isolation is primarily about concurrent transaction interleavings on one logical database history. Distributed consistency is about what observers see across replicas, sessions, and time.
+
+### Provider-specific boundaries
+
+**Amazon DynamoDB:** An HTTP 200 write response means the write was durably persisted, but it does not make every read surface strongly consistent. Strongly consistent reads are supported on tables and local secondary indexes (LSIs), but not on global secondary indexes (GSIs) or streams. Global tables have two distinct modes: multi-Region eventual consistency (MREC), the default, and multi-Region strong consistency (MRSC). MREC replicates asynchronously between Regions; MRSC synchronously replicates a write to another Region before acknowledging it and supports strongly consistent reads from any replica. Verify the actual table mode and read surface instead of generalizing from a regional-table example.
+
+**Azure Cosmos DB:** Session consistency provides read-your-writes and write-follows-reads within a client session. Microsoft scopes that guarantee to a single writer session, or to multiple writers that share the session token. Session tokens are partition-bound. If requests for one user can land on different application instances, forward the latest token for the relevant logical partition unchanged. A recreated SDK client starts with a fresh token cache; until the relevant token is supplied or a later write repopulates that cache, reads to that partition can behave like eventual reads.
 
 **Convergence is not unconditional.** [Apache Cassandra repair documentation](https://cassandra.apache.org/doc/stable/cassandra/managing/operating/repair.html) notes that hinted handoff is best effort and periodic operator-run repair is needed; missed updates can otherwise persist.
 
@@ -156,7 +162,7 @@ Some workloads can tolerate stale data if the bound is explicit.
 A **bounded-staleness** contract may say that a read is at most:
 
 - `K` versions behind; or
-- `T` seconds behind.
+- `T` seconds behind, whichever limit is reached first.
 
 Azure Cosmos DB, for example, documents bounded staleness in those terms and separately exposes session consistency with read-your-writes behavior.
 
@@ -278,9 +284,11 @@ No. The write may have been durably committed while the remote read path was all
 
 ## Sources
 
-Primary sources checked on **2026-11-05**:
+Primary sources rechecked on **2026-11-29**:
 
 - [Amazon DynamoDB — Read consistency](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html)
-- [Azure Cosmos DB — Consistency level choices](https://learn.microsoft.com/en-us/azure/cosmos-db/consistency-levels)
+- [Amazon DynamoDB — Global tables and consistency modes](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GlobalTables.html)
+- [Azure Cosmos DB — Consistency level choices and session-token scope](https://learn.microsoft.com/en-us/azure/cosmos-db/consistency-levels)
+- [Azure Cosmos DB — Manage consistency and propagate session tokens across application instances](https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-manage-consistency)
 - [Google Cloud Spanner — TrueTime and external consistency](https://docs.cloud.google.com/spanner/docs/true-time-external-consistency)
 - [Gilbert & Lynch — Brewer's conjecture and the feasibility of Consistent, Available, Partition-Tolerant web services](https://groups.csail.mit.edu/tds/papers/Gilbert/Brewer6.pdf)

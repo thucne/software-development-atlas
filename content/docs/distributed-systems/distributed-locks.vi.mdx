@@ -1,10 +1,10 @@
 ---
 title: "Khóa phân tán: Điều phối công việc độc quyền bằng lease và fencing"
-description: Suy luận về khóa phân tán như giao thức quyền sở hữu dựa trên lease với identity, renewal, fencing, kiểm soát tranh chấp và failure behavior tường minh thay vì xem nó như mutex chạy qua network.
+description: Giải thích khóa phân tán như giao thức quyền sở hữu có thời hạn, với định danh chủ sở hữu, gia hạn, token rào chắn, kiểm soát tranh chấp và cách xử lý lỗi rõ ràng — không xem khóa như mutex cục bộ truyền qua mạng.
 category: distributed-systems
 level: intermediate
 status: evolving
-lastVerified: 2026-11-05
+lastVerified: 2026-11-29
 reviewAfterDays: 180
 topics: [distributed-systems, distributed-locks, leases, fencing, coordination]
 prerequisites: [partial-failure, timeouts, distributed-replication, consensus]
@@ -18,318 +18,319 @@ concepts:
 
 # Khóa phân tán: Điều phối công việc độc quyền bằng lease và fencing
 
-**Tình huống minh họa (giả định):** Worker A giữ Redis lock TTL 30 giây rồi bị dừng vì GC. Lease hết hạn; worker B nhận lock mới và ghi dữ liệu. Khi A chạy lại, một lệnh ghi cũ vẫn có thể ghi đè nếu storage không kiểm tra quyền ghi tại đích. Đây là mô hình lỗi, không phải postmortem hoặc số liệu sản xuất.
+**Tình huống minh họa (giả định):** Tiến trình A giữ khóa Redis có thời hạn 30 giây rồi bị tạm dừng do quá trình thu gom bộ nhớ (GC). Lease hết hạn; tiến trình B nhận khóa mới và ghi dữ liệu. Khi A chạy lại, lệnh ghi cũ vẫn có thể ghi đè dữ liệu nếu hệ thống lưu trữ đích không kiểm tra quyền ghi. Đây là tình huống lỗi giả định, không phải báo cáo sự cố hay số liệu từ môi trường sản xuất.
 
-Lock điều phối quyền sở hữu trong phạm vi giao thức; tính đúng đắn của dữ liệu cần **kiểm tra điều kiện nguyên tử tại resource** — chẳng hạn fencing token, version hoặc database constraint.
+Khóa chỉ điều phối quyền sở hữu trong phạm vi giao thức; để bảo vệ tính đúng đắn của dữ liệu, hệ thống phải **kiểm tra điều kiện ghi một cách nguyên tử ngay tại tài nguyên đích** — chẳng hạn token rào chắn (fencing token), phiên bản hoặc ràng buộc cơ sở dữ liệu.
 
-> 💡 **Quy tắc bỏ túi:** Lease không ngăn worker cũ tiếp tục chạy. Với dữ liệu cần an toàn nghiêm ngặt, phải bảo vệ invariant **nguyên tử ngay tại resource**, qua fencing token tăng đơn điệu hoặc một cơ chế ghi có điều kiện tương đương. Redis lock TTL thường không tự phát hành fencing token.
+> 💡 **Quy tắc bỏ túi:** Lease không ngăn tiến trình cũ tiếp tục chạy. Với dữ liệu đòi hỏi tính đúng đắn nghiêm ngặt, hãy bảo vệ điều kiện nghiệp vụ **một cách nguyên tử tại tài nguyên đích**, bằng token rào chắn tăng đơn điệu hoặc cơ chế ghi có điều kiện tương đương. Khóa Redis dựa trên TTL thường không tự cấp token rào chắn.
 
 ## Tóm tắt
 
-- **Khóa phân tán là giao thức sở hữu dựa trên lease, không phải mutex cục bộ:** Khác với mutex của hệ điều hành vốn có chung scheduler ép luồng dừng lại, khóa phân tán chỉ cấp quyền sở hữu có thời hạn qua mạng không đáng tin cậy—nơi các tiến trình có thể tạm dừng, lag mạng hoặc mất phiên làm việc bất cứ lúc nào.
-- **Lease hỗ trợ phục hồi khi backend còn hoạt động:** TTL có thể giải phóng lock bị bỏ rơi; nó không buộc thread cũ dừng hoặc hoàn tác effect đã ghi.
-- **Fencing ở ranh giới dữ liệu:** Nếu sử dụng fencing, authority phải cấp token theo thứ tự tăng đơn điệu và resource phải từ chối stale token **nguyên tử trong thao tác ghi**. Một version check, transaction hoặc constraint cũng có thể bảo vệ invariant mà không cần distributed lock riêng.
-- **Giải phóng khóa an toàn bắt buộc phải kiểm tra danh tính chủ sở hữu:** Thao tác xóa khóa mù quáng khi hoàn thành công việc có thể vô tình xóa nhầm khóa của một worker mới vừa acquire sau khi lease hết hạn. Luôn sử dụng thao tác xóa có so sánh (compare-and-delete) dựa trên token sở hữu duy nhất.
-- **Cạm bẫy chết người:** Tin tưởng tuyệt đối vào đồng hồ local hoặc biến cờ kiểm tra trong bộ nhớ trước khi ghi xuống database. Vì thời gian trôi lệch nhau trên từng máy và tiến trình có thể bị khựng lại tại bất kỳ dòng lệnh nào, việc kiểm tra "lease vẫn còn hạn trong RAM" không thể ngăn một thread bị lag thức dậy và phá hỏng cơ sở dữ liệu.
+- **Khóa phân tán là giao thức sở hữu có thời hạn, không phải mutex cục bộ:** Mutex của hệ điều hành hoạt động trong cùng môi trường thực thi và bộ lập lịch có thể ngăn luồng khác đi vào vùng tới hạn. Khóa phân tán chỉ cấp quyền sở hữu qua một mạng có thể chậm hoặc mất kết nối; tiến trình có thể bị tạm dừng hay mất phiên bất cứ lúc nào.
+- **Lease giúp phục hồi khi hệ thống điều phối còn hoạt động:** TTL có thể giải phóng khóa bị bỏ rơi, nhưng không buộc luồng cũ dừng chạy hoặc hoàn tác tác động đã ghi.
+- **Kiểm tra token rào chắn tại ranh giới dữ liệu:** Nếu dùng fencing, hệ thống cấp quyền phải phát token theo thứ tự tăng đơn điệu và tài nguyên đích phải từ chối token cũ **ngay trong thao tác ghi nguyên tử**. Kiểm tra phiên bản, giao dịch hoặc ràng buộc dữ liệu cũng có thể bảo vệ điều kiện nghiệp vụ mà không cần một khóa phân tán riêng.
+- **Chỉ mở khóa khi đúng chủ sở hữu:** Xóa khóa vô điều kiện sau khi hoàn thành công việc có thể xóa nhầm khóa mà một tiến trình mới vừa giành được sau khi lease cũ hết hạn. Hãy dùng thao tác so sánh rồi mới xóa (compare-and-delete), dựa trên token định danh riêng của lần cấp quyền sở hữu.
+- **Rủi ro cần tránh:** Không dựa hoàn toàn vào đồng hồ cục bộ hoặc một cờ trong bộ nhớ trước khi ghi vào cơ sở dữ liệu. Đồng hồ giữa các máy có thể lệch nhau và tiến trình có thể bị tạm dừng ở bất kỳ lệnh nào; vì vậy, việc kiểm tra “lease vẫn còn hạn trong RAM” không thể ngăn một luồng cũ thức dậy rồi ghi đè dữ liệu.
 
 ```mermaid
 flowchart LR
-  C1["Worker A"] -->|acquire resource:42| S["Coordination service"]
-  S -->|lease + owner token + fencing token 17| C1
-  C1 --> R["Protected resource"]
-  C2["Worker B"] -->|wait / watch| S
-  S -->|ownership đổi sau release hoặc expiry| C2
-  C2 -->|fencing token 18| R
+  C1["Tiến trình A"] -->|giành quyền trên tài nguyên 42| S["Dịch vụ điều phối"]
+  S -->|lease + token chủ sở hữu + token rào chắn 17| C1
+  C1 --> R["Tài nguyên được bảo vệ"]
+  C2["Tiến trình B"] -->|chờ / theo dõi| S
+  S -->|quyền sở hữu đổi sau khi mở khóa hoặc hết hạn| C2
+  C2 -->|token rào chắn 18| R
 ```
 
 <TermBox term="Lease">
-**Lease** là quyền sở hữu có thời hạn do coordination system cấp. Holder chỉ giữ quyền khi lease còn hợp lệ, thường bằng cách gia hạn qua heartbeat hoặc session activity.
+**Lease** là quyền sở hữu có thời hạn do hệ thống điều phối cấp. Bên giữ lease chỉ còn quyền khi lease hợp lệ; thông thường, bên đó phải gia hạn định kỳ bằng tín hiệu heartbeat hoặc hoạt động của phiên.
 
-Lease giúp liveness vì lock bị bỏ rơi cuối cùng có thể được giải phóng. Nó **không** chứng minh rằng holder cũ lập tức ngừng chạy khi lease hết hạn.
+Lease giúp hệ thống tiếp tục tiến triển vì khóa bị bỏ rơi cuối cùng có thể được giải phóng. Tuy nhiên, lease **không** bảo đảm tiến trình cũ sẽ dừng ngay khi thời hạn hết.
 </TermBox>
 
-## Khóa phân tán là giao thức quyền sở hữu, không phải mutex qua network
+## Khóa phân tán là giao thức quyền sở hữu, không phải mutex qua mạng
 
-Mutex trong một process dựa vào cùng runtime và scheduler. Khi một thread acquire, runtime có thể trực tiếp ngăn thread khác đi vào cùng vùng tới hạn.
+Mutex trong một tiến trình dựa vào cùng môi trường thực thi và bộ lập lịch. Khi một luồng giành được khóa, môi trường đó có thể trực tiếp ngăn luồng khác đi vào cùng vùng tới hạn.
 
-Khóa phân tán không có global scheduler như vậy. Các participant giao tiếp với coordination service qua network không đáng tin cậy. Một process có thể giữ lease, dừng lâu vì GC, mất session, rồi chạy tiếp mà chưa kịp nhận ra ownership đã chuyển.
+Khóa phân tán không có bộ lập lịch toàn cục như vậy. Các tiến trình tham gia phải liên lạc với dịch vụ điều phối qua mạng vốn có thể chậm hoặc mất kết nối. Một tiến trình có thể đang giữ lease, bị tạm dừng lâu do GC, mất phiên, rồi chạy tiếp trước khi nhận ra quyền sở hữu đã chuyển.
 
-Vì thế invariant thật sự không phải:
+Vì thế, điều kiện cần bảo vệ không phải là:
 
-> chỉ một process tin rằng nó đang giữ lock
+> chỉ có một tiến trình tin rằng mình đang giữ khóa
 
-Invariant hữu dụng gần hơn với:
+Điều kiện hữu ích hơn là:
 
-> chỉ công việc từ **owner hiện tại còn hợp lệ** mới được phép tác động lên protected resource
+> chỉ công việc từ **bên sở hữu hiện tại và còn hợp lệ** mới được phép tác động lên tài nguyên được bảo vệ
 
-Sự khác biệt này quan trọng khi vùng tới hạn chạm vào database, object store, payment provider, deployment controller, file, queue consumer group hoặc bất kỳ hệ thống nào nằm ngoài lock service.
+Sự khác biệt này rất quan trọng khi vùng tới hạn tác động tới cơ sở dữ liệu, kho đối tượng, nhà cung cấp thanh toán, bộ điều khiển triển khai, tệp, nhóm consumer của hàng đợi hoặc bất kỳ hệ thống nào nằm ngoài dịch vụ khóa.
 
-## Lock service phải thiết lập ownership có authority
+## Dịch vụ điều phối phải xác lập quyền sở hữu có thẩm quyền
 
-Lock cần một nơi quyết định ai là owner. Nơi đó thường là coordination system dựa trên strong ordering hoặc consensus.
+Khóa cần một thành phần có thẩm quyền quyết định ai đang sở hữu. Thành phần đó thường là hệ thống điều phối dựa trên thứ tự mạnh hoặc cơ chế đồng thuận (consensus).
 
-etcd cung cấp lock service mà khi acquire thành công sẽ trả về một key duy nhất gắn với lease của caller. Ownership kéo dài cho tới khi key được unlock hoặc lease hết hạn. ZooKeeper recipe cho lock dùng ephemeral sequential znode và namespace có thứ tự để contender xác định participant nào đang sở hữu lock. CP Subsystem của Hazelcast cung cấp `FencedLock` tuyến tính hóa dựa trên cơ chế coordination CP.
+etcd cung cấp API khóa: khi giành được khóa, ứng dụng khách nhận một khóa định danh duy nhất gắn với lease của mình. Định danh này có thể được dùng trong giao dịch của etcd để bảo vệ các lần cập nhật dữ liệu ngay bên trong etcd; không nên mặc định xem nó là token rào chắn tăng đơn điệu mà một cơ sở dữ liệu hoặc kho đối tượng bên ngoài có thể sử dụng. Quyền sở hữu kết thúc khi khóa được mở hoặc lease hết hạn. Công thức khóa của ZooKeeper dùng các nút znode tạm thời có số thứ tự để những bên đang chờ xác định ai giữ khóa trước mình. Hazelcast mô tả `FencedLock` là khóa có tính tuyến tính, nhưng tài liệu phiên bản 5.7 cảnh báo CP Subsystem mặc định chạy ở chế độ không an toàn (unsafe mode), với bảo đảm nhất quán yếu hơn. Hãy bật CP Subsystem trong cấu hình thành viên trước khi dựa vào các bảo đảm CP của nó.
 
 Cách triển khai khác nhau, nhưng hình dạng chung là:
 
 ```mermaid
 sequenceDiagram
-  participant W as Worker
-  participant C as Coordination service
-  participant R as Protected resource
+  participant W as Tiến trình
+  participant C as Dịch vụ điều phối
+  participant R as Tài nguyên được bảo vệ
 
-  W->>C: acquire lock("invoice:42")
-  C-->>W: owner token + lease + fencing token 91
-  W->>R: write với fencing token 91
+  W->>C: yêu cầu khóa("invoice:42")
+  C-->>W: token chủ sở hữu + lease + token rào chắn 91
+  W->>R: ghi dữ liệu với token rào chắn 91
   R-->>W: chấp nhận vì 91 là token hiện tại
-  W->>C: release bằng owner token
+  W->>C: mở khóa bằng token chủ sở hữu
 ```
 
-Coordination layer quyết định ownership. Protected resource vẫn cần đủ context để từ chối công việc từ owner đã stale.
+Lớp điều phối quyết định quyền sở hữu. Tài nguyên được bảo vệ vẫn cần đủ thông tin để từ chối công việc từ một bên sở hữu đã hết hiệu lực.
 
-## Lease expiry giải quyết ownership bị bỏ rơi, không giải quyết stale execution
+## Lease hết hạn giải quyết khóa bị bỏ rơi, không ngăn tiến trình cũ tiếp tục chạy
 
-Nếu không có expiration, một holder đã crash có thể chặn tiến triển mãi mãi. Lease cho hệ thống đường phục hồi:
+Nếu khóa không có thời hạn, một bên giữ khóa đã bị crash có thể chặn hệ thống tiến triển mãi mãi. Lease tạo ra cơ chế phục hồi:
 
-1. holder acquire lock dựa trên lease;
-2. holder gia hạn lease bằng heartbeat hoặc session activity;
-3. nếu renewal dừng đủ lâu, coordination service làm lease hết hạn;
-4. contender khác có thể acquire lock.
+1. một tiến trình giành khóa gắn với lease;
+2. tiến trình gia hạn lease bằng heartbeat hoặc hoạt động của phiên;
+3. nếu việc gia hạn dừng đủ lâu, dịch vụ điều phối làm lease hết hạn;
+4. một bên đang chờ khác có thể giành khóa.
 
 Điều này cần cho liveness, nhưng tạo ra một vấn đề safety tinh vi.
 
-Process có thể ngừng renew **mà chưa chết**. Nguyên nhân gồm:
+Một tiến trình có thể ngừng gia hạn **mà chưa hề chết**. Nguyên nhân có thể gồm:
 
-- GC pause dài;
-- CPU starvation;
-- VM hoặc container bị suspend;
-- phân vùng mạng giữa worker và lock service;
-- process stall quanh I/O;
-- scheduler pause hoặc host overload.
+- đợt tạm dừng GC kéo dài;
+- thiếu thời gian xử lý CPU;
+- máy ảo hoặc container bị tạm dừng;
+- mạng bị phân vùng giữa tiến trình và dịch vụ khóa;
+- tiến trình bị treo khi chờ I/O;
+- bộ lập lịch tạm dừng hoặc máy chủ quá tải.
 
-Khi process chạy lại, code trong vùng tới hạn cũ có thể vẫn tiếp tục.
+Khi tiến trình chạy lại, mã lệnh trong vùng tới hạn cũ vẫn có thể tiếp tục thực thi.
 
-Timeout hoặc TTL vì thế chỉ trả lời "khi nào coordinator được phép cấp ownership cho người khác?" Nó không thể vật lý cancel process cũ.
+Vì vậy, timeout hoặc TTL chỉ trả lời câu hỏi “khi nào hệ thống điều phối được phép cấp quyền sở hữu cho người khác?”. Nó không thể trực tiếp dừng tiến trình cũ.
 
-**Chú ý với Redis:** [Tài liệu Redis về distributed locks](https://redis.io/docs/latest/develop/use/patterns/distributed-locks/) dùng token ngẫu nhiên để giải phóng lock đúng owner. Token ngẫu nhiên **không** phải fencing token tăng đơn điệu. Redis cũng công khai giả định về đồng hồ và khuyến nghị fencing cho dữ liệu cần tính nhất quán.
+**Lưu ý về Redis:** [Tài liệu khóa phân tán của Redis](https://redis.io/docs/latest/develop/use/patterns/distributed-locks/) dùng một giá trị chủ sở hữu ngẫu nhiên để đoạn script mở khóa chỉ xóa đúng khóa do ứng dụng khách đó tạo; tài liệu cũng nêu rõ các giả định về sai lệch đồng hồ và thời hạn hiệu lực của khóa. Giá trị ngẫu nhiên này **không phải** token rào chắn tăng đơn điệu. Công thức Redis không tự buộc tài nguyên bên ngoài từ chối thao tác ghi của tiến trình cũ; khi cần bảo vệ dữ liệu, ứng dụng phải dùng token có thứ tự riêng hoặc kiểm tra phiên bản có điều kiện ngay tại tài nguyên đích.
 
 ## Fencing token giúp stale holder bị từ chối
 
 <TermBox term="Fencing token">
-**Fencing token / token rào chắn** là số ownership tăng đơn điệu được cấp mỗi lần lock chuyển cho owner mới.
+**Fencing token / token rào chắn** là số thứ tự quyền sở hữu tăng đơn điệu, được cấp mỗi khi khóa chuyển sang bên sở hữu mới.
 
-Protected resource ghi nhớ token lớn nhất từng chấp nhận và từ chối operation mang token cũ hơn. Nhờ đó, tình huống "holder cũ vẫn có thể chạy" được biến thành ordering rule có thể enforce tại resource boundary.
+Tài nguyên được bảo vệ ghi nhớ token lớn nhất từng chấp nhận và từ chối mọi thao tác mang token cũ hơn. Nhờ đó, nguy cơ “bên giữ khóa cũ vẫn tiếp tục chạy” được chuyển thành một quy tắc thứ tự có thể kiểm tra ngay tại nơi ghi dữ liệu.
 </TermBox>
 
-Giả sử một worker acquire token 41 rồi pause lâu hơn TTL. Worker thứ hai acquire token 42. Worker đầu tiên sau đó chạy tiếp.
+Giả sử tiến trình A giành khóa và nhận token 41, rồi bị tạm dừng lâu hơn TTL. Tiến trình B giành khóa và nhận token 42. Sau đó, tiến trình A chạy lại.
 
 ```mermaid
 sequenceDiagram
-  participant A as Worker A
-  participant C as Lock service
-  participant B as Worker B
+  participant A as Tiến trình A
+  participant C as Dịch vụ khóa
+  participant B as Tiến trình B
   participant R as Protected resource
 
-  A->>C: acquire
-  C-->>A: lease, fencing token 41
-  A--xC: GC pause dài; lease hết hạn
-  B->>C: acquire
-  C-->>B: lease, fencing token 42
+  A->>C: giành khóa
+  C-->>A: lease, token rào chắn 41
+  A--xC: tạm dừng do GC; lease hết hạn
+  B->>C: giành khóa
+  C-->>B: lease, token rào chắn 42
   B->>R: mutate với token 42
   R-->>B: chấp nhận; ghi nhớ 42
   A->>R: stale mutate với token 41
   R-->>A: từ chối token 41 < 42
 ```
 
-Fencing token bảo vệ resource kể cả khi Worker A vẫn còn sống và tin rằng công việc cũ của mình nên tiếp tục.
+Token rào chắn vẫn bảo vệ tài nguyên ngay cả khi tiến trình A còn sống và tin rằng công việc cũ của mình vẫn nên được tiếp tục.
 
-Cách này mạnh hơn việc client tự kiểm tra wall clock. Clock skew, scheduling delay và message delay khiến câu "đồng hồ local nói lease vẫn còn hạn" không thể là authority test đáng tin cậy.
+Cách này đáng tin cậy hơn việc ứng dụng khách tự kiểm tra đồng hồ hệ thống. Độ lệch đồng hồ, chậm trễ của bộ lập lịch và độ trễ thông điệp khiến câu “đồng hồ cục bộ nói lease vẫn còn hạn” không thể là phép kiểm tra thẩm quyền đáng tin cậy.
 
-Hazelcast mô tả trực tiếp stale-holder problem này: client có thể pause, mất CP session và sau đó chạy lại khi client khác đã acquire lock. `FencedLock` trả về token tăng dần để external resource có thể từ chối holder cũ.
+Hazelcast mô tả trực tiếp tình huống bên giữ khóa cũ tiếp tục chạy: một ứng dụng khách có thể bị tạm dừng, mất phiên CP rồi chạy lại sau khi ứng dụng khách khác đã giành khóa. `FencedLock` trả về token tăng dần để tài nguyên bên ngoài có thể từ chối bên giữ khóa cũ.
 
-## Ownership identity phải khiến unlock có điều kiện
+## Định danh quyền sở hữu khiến thao tác mở khóa có điều kiện
 
-Release cũng có race.
+Thao tác mở khóa cũng có thể gặp tranh chấp do chạy đua giữa các tiến trình.
 
-Giả sử Worker A giữ lock TTL 10 giây. A stall 12 giây nên lock hết hạn. Worker B acquire cùng lock. Worker A chạy lại và thực hiện `DELETE lock-key` mù quáng.
+Giả sử tiến trình A giữ khóa có thời hạn 10 giây. A bị treo trong 12 giây nên khóa hết hạn. Tiến trình B giành cùng khóa đó. Khi A chạy lại, nó thực hiện lệnh `DELETE lock-key` mà không kiểm tra chủ sở hữu.
 
-Nếu unlock vô điều kiện, A có thể xóa **lock của B**.
+Nếu mở khóa vô điều kiện, A có thể xóa nhầm **khóa của B**.
 
-Pattern an toàn là gắn mỗi lần acquire với một unique ownership token hoặc owner token, rồi biến unlock thành compare-and-delete:
+Cách làm an toàn là gắn mỗi lần giành khóa với một token định danh chủ sở hữu duy nhất, rồi chỉ mở khóa khi thao tác so sánh–xóa (compare-and-delete) xác nhận token được lưu vẫn là token của mình:
 
 ```text
-chỉ xóa lock nếu stored_owner_token == my_owner_token
+chỉ xóa khóa nếu stored_owner_token == my_owner_token
 ```
 
-Một số API lock đóng gói rule này bằng opaque ownership key phải được đưa lại khi unlock. API lock của etcd trả về unique lock key và yêu cầu key đó cho `Unlock`.
+Một số API khóa đóng gói quy tắc này bằng khóa định danh quyền sở hữu và yêu cầu ứng dụng khách gửi lại đúng khóa đó khi mở khóa. API khóa của etcd trả về một khóa duy nhất và yêu cầu dùng chính khóa đó cho thao tác `Unlock`; khóa này chứng minh quyền sở hữu với etcd, chứ không tự trở thành token rào chắn mà tài nguyên bên ngoài có thể hiểu.
 
-Nguyên tắc tương tự áp dụng cho renewal: holder chỉ được gia hạn lease vẫn thuộc ownership identity của chính nó.
+Nguyên tắc tương tự áp dụng cho việc gia hạn: một tiến trình chỉ được gia hạn lease vẫn thuộc đúng định danh quyền sở hữu của nó.
 
-## Consensus và distributed lock giải quyết hai tầng khác nhau
+## Đồng thuận và khóa phân tán giải quyết hai lớp vấn đề khác nhau
 
-Lock service đáng tin cậy thường phụ thuộc consensus, nhưng lock không đồng nghĩa với consensus.
+Một dịch vụ khóa đáng tin cậy thường dựa vào cơ chế đồng thuận, nhưng bản thân khóa phân tán không đồng nghĩa với đồng thuận.
 
-**Consensus** trả lời:
+**Đồng thuận (consensus)** trả lời:
 
-> coordination state có thứ tự nào đã commit và có authority?
+> Trạng thái điều phối nào đã được xác nhận theo một thứ tự có thẩm quyền?
 
-**Distributed lock** trả lời:
+**Khóa phân tán** trả lời:
 
-> participant nào hiện sở hữu quyền có tên để làm công việc độc quyền?
+> Bên tham gia nào hiện có quyền sở hữu một tài nguyên được đặt tên để thực hiện công việc độc quyền?
 
-Lock service có thể dùng consensus bên trong để order acquire, release, thay đổi lease hoặc session state. Ứng dụng sau đó dùng coordination state đã order đó như quyền sở hữu tạm thời.
+Dịch vụ khóa có thể dùng cơ chế đồng thuận bên trong để sắp thứ tự các thao tác giành khóa, mở khóa, thay đổi lease hoặc trạng thái phiên. Ứng dụng dùng trạng thái điều phối đã được sắp thứ tự đó làm căn cứ cho quyền sở hữu tạm thời.
 
 Chuỗi phụ thuộc hữu ích:
 
 ```text
-consensus / linearizable coordination
-        -> authoritative lock state
-        -> lease + ownership identity
-        -> fencing tại protected resource
+đồng thuận / điều phối có tính tuyến tính
+        -> trạng thái khóa có thẩm quyền
+        -> lease + định danh quyền sở hữu
+        -> kiểm tra token rào chắn tại tài nguyên được bảo vệ
 ```
 
-Nếu lock backend mất quorum, hành vi đúng có thể là dừng cấp hoặc renew lock thay vì tự tạo một ownership history thứ hai.
+Nếu hệ thống nền của dịch vụ khóa mất quorum, hành vi đúng có thể là ngừng cấp mới hoặc gia hạn khóa, thay vì tự tạo ra một lịch sử quyền sở hữu thứ hai.
 
-## Khóa dòng database không tự động là distributed lock
+## Khóa hàng trong cơ sở dữ liệu không mặc nhiên là khóa phân tán
 
-Database lock bên trong một transactional database có thể là công cụ đúng khi toàn bộ protected state nằm trong database đó và transaction sở hữu invariant.
+Khóa bên trong một cơ sở dữ liệu có hỗ trợ giao dịch có thể là lựa chọn đúng khi toàn bộ trạng thái cần bảo vệ nằm trong chính cơ sở dữ liệu đó và giao dịch trực tiếp bảo đảm điều kiện nghiệp vụ.
 
-Ví dụ, `SELECT ... FOR UPDATE` có thể serialize update lên một row trong database transaction. Điều này khác với coordination cho:
+Ví dụ, `SELECT ... FOR UPDATE` có thể tuần tự hóa các lần cập nhật cùng một hàng trong một giao dịch cơ sở dữ liệu. Cách này khác với việc điều phối:
 
-- một database write cộng external API call;
-- công việc trải qua nhiều database độc lập;
-- một scheduler active duy nhất qua nhiều application replica;
-- ownership của maintenance operation toàn cluster.
+- một lần ghi cơ sở dữ liệu kết hợp với lời gọi API bên ngoài;
+- công việc trải qua nhiều cơ sở dữ liệu độc lập;
+- một bộ lập lịch duy nhất hoạt động trên nhiều bản sao ứng dụng;
+- quyền thực hiện thao tác bảo trì trên toàn cụm.
 
-Đừng thêm distributed lock nếu local mutex, database transaction, unique constraint, atomic compare-and-swap hoặc queue ownership đã bảo vệ invariant trực tiếp hơn.
+Đừng thêm khóa phân tán nếu mutex cục bộ, giao dịch cơ sở dữ liệu, ràng buộc duy nhất, thao tác so sánh–hoán đổi nguyên tử (CAS) hoặc quyền sở hữu hàng đợi đã bảo vệ điều kiện nghiệp vụ trực tiếp hơn.
 
-Mỗi lock service mới đều thêm coordination dependency và failure mode mới.
+Mỗi dịch vụ khóa mới đều bổ sung một phụ thuộc điều phối và một kiểu lỗi tiềm ẩn.
 
-## Idempotency và lock bảo vệ các failure mode khác nhau
+## Tính lũy đẳng và khóa xử lý hai kiểu lỗi khác nhau
 
-Lock giảm **overlap**: cố gắng ngăn nhiều worker cùng hành xử như owner hiện tại.
+Khóa giảm **việc thực thi chồng lấn**: cố gắng ngăn nhiều tiến trình cùng hành xử như bên sở hữu hiện tại.
 
-Idempotency giảm **duplicate effect**: nếu cùng logical operation bị retry hoặc redeliver, lặp lại không được tạo business effect bổ sung.
+Tính lũy đẳng (idempotency) giảm **tác động trùng lặp**: nếu cùng một thao tác nghiệp vụ được thử lại hoặc gửi lại, lần thực hiện lặp không được tạo thêm tác động nghiệp vụ.
 
-Thực tế thường cần cả hai. Worker có thể mất lock sau khi external side effect đã xảy ra nhưng trước khi ghi nhận completion. Worker thay thế có thể retry cùng logical operation. Fencing ngăn stale ownership; idempotency ngăn duplicate business effect.
+Trong thực tế thường cần cả hai. Một tiến trình có thể mất khóa sau khi tác động bên ngoài đã xảy ra nhưng trước khi ghi nhận hoàn tất. Tiến trình thay thế có thể thử lại cùng thao tác nghiệp vụ. Token rào chắn ngăn quyền sở hữu cũ tiếp tục ghi; tính lũy đẳng ngăn tác động nghiệp vụ bị lặp.
 
-Vì thế shortcut này không an toàn:
+Vì vậy, suy luận tắt sau đây là không an toàn:
 
 ```text
-đã dùng distributed lock -> retry không thể tạo duplicate effect
+đã dùng khóa phân tán -> thử lại sẽ không tạo tác động trùng lặp
 ```
 
-Lock là coordination tạm thời. Idempotency là thuộc tính của logical operation và effect.
+Khóa là cơ chế điều phối tạm thời. Tính lũy đẳng là thuộc tính của thao tác nghiệp vụ và tác động mà thao tác đó tạo ra.
 
-## Contention là bài toán queueing
+## Tranh chấp khóa là bài toán xếp hàng
 
-Khi nhiều client cùng muốn một lock, hệ thống có tranh chấp. Polling ngây thơ làm tình hình tệ hơn:
+Khi nhiều ứng dụng khách cùng muốn giành một khóa, hệ thống sẽ phát sinh tranh chấp. Việc liên tục thăm dò theo cách đơn giản thường làm tình hình tệ hơn:
 
 ```text
-while chưa acquire:
-  sleep(100ms)
+while chưa giành được khóa:
+  chờ(100ms)
   thử lại
 ```
 
-Một fleet lớn làm vậy có thể tạo herd effect lên coordination service.
+Một số lượng lớn máy khách làm như vậy có thể tạo hiệu ứng bầy đàn, dồn tải lên dịch vụ điều phối.
 
-Ưu tiên cơ chế cho contender chờ theo trạng thái có thứ tự hoặc event-driven:
+Ưu tiên cơ chế cho phép bên đang chờ theo dõi trạng thái có thứ tự hoặc nhận thông báo khi trạng thái thay đổi:
 
-- watch predecessor hoặc ownership key khi backend hỗ trợ watch;
-- dùng queue hoặc cấu trúc waiter có fairness nếu ordering quan trọng;
-- áp bounded backoff và jitter khi buộc phải retry;
-- đặt deadline cho lock acquisition để caller không chờ vô hạn.
+- theo dõi nút đứng ngay trước mình hoặc khóa định danh quyền sở hữu nếu hệ thống nền hỗ trợ watch;
+- dùng hàng đợi hoặc cấu trúc quản lý bên chờ có tính công bằng nếu thứ tự phục vụ quan trọng;
+- tăng dần thời gian chờ và thêm độ ngẫu nhiên khi buộc phải thử lại;
+- đặt hạn chót cho việc giành khóa để bên gọi không phải chờ vô hạn.
 
-ZooKeeper lock recipe được thiết kế để tránh hiệu ứng bầy đàn bằng cách cho contender watch sequential node ngay trước nó thay vì watch lock root rồi đánh thức mọi waiter.
+Công thức khóa của ZooKeeper tránh hiệu ứng bầy đàn bằng cách để mỗi bên chờ theo dõi nút có số thứ tự ngay trước mình, thay vì theo dõi nút gốc rồi đánh thức tất cả bên đang chờ.
 
-Lock path cũng cần operational evidence: acquisition latency, số waiter, timeout rate, lỗi lease renewal, expiry count và fencing rejection.
+Đường đi của thao tác khóa cũng cần được theo dõi bằng các chỉ số vận hành: thời gian giành khóa, số bên đang chờ, tỷ lệ hết thời gian chờ, lỗi gia hạn lease, số lần lease hết hạn và số thao tác bị từ chối do token rào chắn.
 
-## Lock granularity xác định cả safety scope lẫn contention
+## Độ hạt của khóa quyết định cả phạm vi an toàn lẫn mức tranh chấp
 
-Tên lock là một phần của correctness model.
+Tên khóa là một phần của mô hình bảo đảm tính đúng đắn.
 
-Một global lock như `billing` dễ suy luận nhưng có thể serialize công việc không liên quan. Lock theo invoice như `invoice:{id}` tăng concurrency nhưng chỉ đúng nếu invariant thực sự theo từng invoice.
+Một khóa toàn cục như `billing` dễ suy luận nhưng có thể buộc những công việc không liên quan phải chờ nhau. Khóa theo hóa đơn như `invoice:{id}` cho phép nhiều việc chạy đồng thời hơn, nhưng chỉ đúng nếu điều kiện nghiệp vụ thực sự áp dụng riêng cho từng hóa đơn.
 
-Chọn độ hạt / lock granularity từ invariant:
+Hãy chọn độ hạt của khóa (lock granularity) dựa trên điều kiện nghiệp vụ cần bảo vệ:
 
-| Invariant | Phạm vi khóa khả dĩ |
+| Điều kiện nghiệp vụ | Phạm vi khóa có thể dùng |
 | --- | --- |
-| chỉ một migration active cho toàn cluster | cluster-wide migration key |
-| một lần rebalance cho mỗi shard | shard identifier |
-| một invoice chỉ finalize một lần tại một thời điểm | invoice identifier |
-| một scheduled job singleton cho mỗi tenant | tenant + job identifier |
+| toàn cụm chỉ được chạy một lần di trú dữ liệu tại một thời điểm | khóa di trú cấp cụm |
+| mỗi phân vùng dữ liệu chỉ được cân bằng lại một lần | mã định danh phân vùng |
+| mỗi hóa đơn chỉ được chốt một lần tại một thời điểm | mã định danh hóa đơn |
+| mỗi khách hàng chỉ có một lần chạy cho một công việc được lập lịch | mã khách hàng + mã công việc |
 
-Quá coarse gây contention không cần thiết. Quá fine cho phép các operation thực ra cùng chia sẻ invariant chạy chồng lên nhau.
+Phạm vi quá rộng gây tranh chấp không cần thiết. Phạm vi quá hẹp lại cho phép những thao tác cùng phụ thuộc một điều kiện nghiệp vụ chạy chồng lên nhau.
 
-Vì vậy distributed lock nên được đặt tên theo **điều gì không được phép overlap**, không phải theo tên function vô tình gọi acquire.
+Vì vậy, hãy đặt tên khóa phân tán theo **điều gì không được phép diễn ra đồng thời**, chứ không theo tên hàm tình cờ gọi thao tác giành khóa.
 
-## Giữ vùng tới hạn ngắn và nhận biết failure
+## Giữ vùng tới hạn ngắn và xử lý lỗi rõ ràng
 
-Vùng tới hạn càng dài thì càng dễ cắt qua lease renewal failure, deploy, host pause hoặc network incident.
+Vùng tới hạn càng dài thì càng dễ gặp lỗi gia hạn lease, triển khai phiên bản mới, máy chủ bị tạm dừng hoặc sự cố mạng.
 
 Rule thực dụng:
 
-- acquire càng muộn càng tốt;
-- release càng sớm càng tốt;
-- giữ slow I/O không liên quan ở ngoài lock nếu correctness cho phép;
-- làm lease-renewal failure hiển thị rõ cho work loop;
-- stop hoặc abort work khi biết đã mất ownership;
-- vẫn dùng fencing vì việc stop không xảy ra tức thời;
-- tránh nested distributed locks trừ khi có global ordering chủ đích để chống deadlock.
+- chỉ giành khóa khi thật sự sắp cần dùng;
+- mở khóa ngay khi hoàn tất phần việc cần bảo vệ;
+- nếu tính đúng đắn cho phép, đưa các thao tác I/O chậm nhưng không liên quan ra ngoài vùng khóa;
+- để vòng xử lý công việc nhận biết rõ lỗi gia hạn lease;
+- dừng hoặc hủy công việc khi biết đã mất quyền sở hữu;
+- vẫn dùng token rào chắn vì việc dừng tiến trình không xảy ra tức thời;
+- tránh lồng nhiều khóa phân tán, trừ khi đã xác định thứ tự toàn cục để ngăn deadlock.
 
-Nếu job hợp lệ chạy lâu hơn TTL ban đầu, renewal phải là một phần của protocol thay vì timer hy vọng trong application code.
+Nếu một công việc hợp lệ kéo dài hơn TTL ban đầu, việc gia hạn phải là một phần của giao thức, không phải một bộ định thời mang tính phỏng đoán trong mã ứng dụng.
 
-## Kịch bản minh họa (giả định): worker cũ tiếp tục ghi
+## Kịch bản minh họa (giả định): tiến trình cũ tiếp tục ghi
 
-Một service xử lý tài liệu dùng distributed lock 30 giây theo từng document để chỉ một worker publish generated artifact. Worker A acquire `document:842`, bắt đầu render, rồi runtime bị GC pause 45 giây.
+Một dịch vụ xử lý tài liệu dùng khóa phân tán 30 giây cho từng tài liệu để chỉ một tiến trình được xuất bản tệp kết quả đã tạo. Tiến trình A giành khóa `document:842`, bắt đầu dựng tệp, rồi môi trường chạy bị GC tạm dừng 45 giây.
 
-Lock service làm lease của A hết hạn sau 30 giây. Worker B acquire cùng lock và nhận fencing token 202. B publish artifact đúng. A chạy lại với local state cũ rồi upload một artifact cũ hơn sau B.
+Sau 30 giây, dịch vụ khóa làm lease của A hết hạn. Tiến trình B giành cùng khóa và nhận token rào chắn 202; B xuất bản tệp kết quả đúng. A chạy lại với trạng thái cục bộ cũ rồi tải lên một tệp cũ sau B.
 
-**Hậu quả:** người dùng thỉnh thoảng nhận phải artifact cũ (stale) dù số liệu giám sát khẳng định lock service chưa từng cấp phát quyền sở hữu cho hai worker tại cùng một thời điểm.
+**Hậu quả:** đôi khi người dùng nhận được tệp kết quả cũ, dù số liệu giám sát cho thấy dịch vụ khóa chưa từng cấp quyền sở hữu đồng thời cho hai tiến trình.
 
-**Nguyên nhân cốt lõi:** đội ngũ kỹ thuật ngộ nhận rằng việc hết hạn lease sẽ lập tức triệt tiêu tiến trình cũ một cách vật lý. Hệ thống lưu trữ đối tượng đích không kiểm tra token rào chắn, khiến bên giữ khóa cũ vẫn có thể tự do ghi đè lên kết quả của chủ sở hữu mới.
+**Nguyên nhân cốt lõi:** đội ngũ kỹ thuật nhầm tưởng rằng lease hết hạn sẽ lập tức chấm dứt tiến trình cũ. Kho lưu trữ đích không kiểm tra token rào chắn, nên bên giữ khóa cũ vẫn có thể ghi đè kết quả của bên sở hữu mới.
 
-**Cách khắc phục chuẩn:** cấp phát token rào chắn tăng đơn điệu cho mỗi lần acquire thành công, buộc ranh giới xuất bản phải từ chối mọi token thấp hơn token cao nhất từng được chấp nhận cho tài liệu đó, biến thao tác giải phóng khóa thành so sánh và xóa (compare-and-delete) dựa trên token sở hữu duy nhất, và bảo đảm thao tác xuất bản có tính bất biến (idempotent) để việc thử lại không tạo ra tác dụng phụ trùng lặp.
+**Cách khắc phục chuẩn:** cấp token rào chắn tăng đơn điệu sau mỗi lần giành khóa thành công; buộc nơi xuất bản từ chối token thấp hơn token lớn nhất từng được chấp nhận cho tài liệu đó; chỉ mở khóa khi token sở hữu trùng khớp bằng thao tác so sánh–xóa; đồng thời bảo đảm việc xuất bản có tính lũy đẳng để thử lại không tạo thêm tác động trùng lặp.
 
 ## Tự kiểm tra
 
-Một worker acquire lock dựa trên lease với fencing token 50. Nó pause đủ lâu để lease hết hạn. Worker khác acquire token 51 và cập nhật protected resource. Worker đầu tiên chạy lại. Việc kiểm tra "object lock vẫn còn trong code của tôi" có đủ trước khi write không?
+Một tiến trình giành khóa dựa trên lease và nhận token rào chắn 50. Nó bị tạm dừng đủ lâu để lease hết hạn. Một tiến trình khác giành token 51 và cập nhật tài nguyên được bảo vệ. Sau đó, tiến trình đầu tiên chạy lại. Chỉ kiểm tra “đối tượng khóa vẫn còn trong mã của tôi” có đủ để cho phép ghi dữ liệu không?
 
 <details>
 <summary>Xem giải thích chi tiết</summary>
 
-Không. Lock object chỉ là local memory và có thể đại diện cho ownership đã stale. Worker cũ không đáng tin chỉ vì nó chạy lại. Protected resource cần authority check phân biệt token 50 với token mới hơn 51 và phải từ chối token stale. Lease expiry cung cấp liveness cho coordinator; fencing enforce ordering tại resource boundary.
+Không. Đối tượng khóa chỉ nằm trong bộ nhớ cục bộ và có thể phản ánh quyền sở hữu đã hết hiệu lực. Không thể tin tiến trình cũ chỉ vì nó đã chạy lại. Tài nguyên được bảo vệ phải kiểm tra thẩm quyền, phân biệt token 50 với token mới hơn là 51 và từ chối token cũ. Lease hết hạn giúp hệ thống điều phối tiếp tục tiến triển; token rào chắn buộc thứ tự được thực thi tại nơi ghi dữ liệu.
 
 </details>
 
-## Checklist review
+## Danh sách kiểm tra khi rà soát
 
-- [ ] **Invariant:** Chính xác công việc hoặc state nào không được phép overlap?
-- [ ] **Authority:** Coordination system nào quyết định owner hiện tại, và điều gì xảy ra khi nó mất quorum?
-- [ ] **Lease:** Điều gì làm ownership hết hạn, và renewal được thực hiện/quan sát thế nào?
-- [ ] **Identity:** Mỗi lần acquire có unique owner token để release và renewal chỉ áp dụng cho ownership hiện tại không?
-- [ ] **Fencing:** Protected resource có thể từ chối stale holder bằng fencing token tăng đơn điệu không?
-- [ ] **Acquisition:** Thời gian chờ lock có deadline, dùng watch/queue hoặc backoff thay vì hot polling không?
-- [ ] **Độ hạt:** Phạm vi khóa có khớp invariant mà không tạo contention không cần thiết không?
-- [ ] **Vùng tới hạn:** Slow work không liên quan có được giữ ngoài lock khi có thể không?
-- [ ] **Recovery:** Điều gì xảy ra sau process pause, network partition, session loss hoặc lease expiry?
-- [ ] **Effect:** External effect có idempotent khi retry hoặc worker thay thế có thể lặp công việc không?
+- [ ] **Điều kiện nghiệp vụ:** Chính xác công việc hoặc trạng thái nào không được phép chồng lấn?
+- [ ] **Thẩm quyền:** Hệ thống điều phối nào quyết định bên sở hữu hiện tại, và điều gì xảy ra khi hệ thống mất quorum?
+- [ ] **Lease:** Điều gì khiến quyền sở hữu hết hạn, và việc gia hạn được thực hiện/quan sát ra sao?
+- [ ] **Định danh:** Mỗi lần giành khóa có token chủ sở hữu riêng để việc mở khóa và gia hạn chỉ tác động tới đúng lần cấp quyền hiện tại không?
+- [ ] **Token rào chắn:** Tài nguyên được bảo vệ có thể từ chối bên giữ khóa cũ bằng token tăng đơn điệu không?
+- [ ] **Giành khóa:** Thời gian chờ có hạn chót, dùng watch/hàng đợi hoặc tăng thời gian chờ thay vì thăm dò liên tục không?
+- [ ] **Độ hạt:** Phạm vi khóa có khớp điều kiện nghiệp vụ mà không tạo tranh chấp không cần thiết không?
+- [ ] **Vùng tới hạn:** Có thể đưa công việc chậm nhưng không liên quan ra ngoài vùng khóa không?
+- [ ] **Phục hồi:** Điều gì xảy ra sau khi tiến trình bị tạm dừng, mạng bị phân vùng, phiên bị mất hoặc lease hết hạn?
+- [ ] **Tác động:** Tác động bên ngoài có tính lũy đẳng khi thao tác được thử lại hoặc tiến trình thay thế lặp lại công việc không?
 
-## Quy tắc cho agent
+## Quy tắc dành cho trợ lý tự động
 
-- [ ] **Không mô hình distributed lock như local mutex:** Khôi phục semantics của lease, session, ownership và failure trước.
-- [ ] **Release phải nhận biết owner:** Không dùng unlock vô điều kiện khi holder khác có thể đã acquire sau expiry.
-- [ ] **Rào stale holder:** Ưu tiên fencing token tăng đơn điệu được protected resource kiểm tra cho công việc nhạy cảm correctness.
-- [ ] **Tách lock khỏi idempotency:** Exclusive ownership không biến retry thành exactly once.
-- [ ] **Dùng primitive hẹp nhất nhưng đúng:** Ưu tiên database constraint, row lock, CAS, queue hoặc local mutex khi chúng trực tiếp sở hữu invariant.
-- [ ] **Kiểm soát contention:** Dùng watch, queue, deadline, backoff và jitter thay vì polling đồng bộ.
-- [ ] **Test failure window:** Kiểm tra pause dài, mất lease, stale-owner resume, release race và lock-backend quorum loss.
+- [ ] **Không xem khóa phân tán như mutex cục bộ:** Trước tiên phải xác định rõ cách lease, phiên, quyền sở hữu và lỗi được xử lý.
+- [ ] **Chỉ mở khóa đúng chủ sở hữu:** Không mở khóa vô điều kiện khi một bên khác có thể đã giành khóa sau khi lease hết hạn.
+- [ ] **Ngăn bên giữ khóa cũ:** Ưu tiên token rào chắn tăng đơn điệu và được tài nguyên đích kiểm tra cho công việc cần bảo đảm tính đúng đắn.
+- [ ] **Tách khóa khỏi tính lũy đẳng:** Quyền sở hữu độc quyền không khiến việc thử lại trở thành thực thi đúng một lần.
+- [ ] **Dùng cơ chế đơn giản nhất nhưng đủ đúng:** Ưu tiên ràng buộc cơ sở dữ liệu, khóa hàng, CAS, hàng đợi hoặc mutex cục bộ khi chúng trực tiếp bảo vệ điều kiện nghiệp vụ.
+- [ ] **Kiểm soát tranh chấp:** Dùng watch, hàng đợi, hạn chót, thời gian chờ tăng dần và độ ngẫu nhiên thay vì thăm dò liên tục.
+- [ ] **Kiểm thử các khoảng thời gian dễ lỗi:** Mô phỏng tạm dừng dài, mất lease, tiến trình cũ chạy lại, tranh chấp khi mở khóa và hệ thống khóa mất quorum.
 
 ## Nguồn
 
-Nguồn chính được kiểm tra ngày **2026-11-05**:
+Nguồn chính được kiểm tra lại ngày **2026-11-29**:
 
 - [etcd — API reference: concurrency](https://etcd.io/docs/v3.7/dev-guide/api_concurrency_reference_v3/)
 - [etcd — How to create locks](https://etcd.io/docs/v3.7/tasks/developer/how-to-create-locks/)
 - [Apache ZooKeeper — Recipes and Solutions](https://zookeeper.apache.org/doc/r3.7.2/recipes.html)
-- [Hazelcast — FencedLock](https://docs.hazelcast.com/hazelcast/5.7/data-structures/fencedlock)
+- [Hazelcast — FencedLock và chế độ CP Subsystem](https://docs.hazelcast.com/hazelcast/5.7/data-structures/fencedlock)
+- [Redis — Distributed Locks: token chủ sở hữu và giả định thời gian](https://redis.io/docs/latest/develop/use/patterns/distributed-locks/)

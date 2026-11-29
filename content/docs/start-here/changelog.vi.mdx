@@ -4,7 +4,7 @@ description: Theo dõi các bài học mới, deep dive, architecture walkthroug
 category: start-here
 level: beginner
 status: evergreen
-lastVerified: 2026-11-27
+lastVerified: 2026-11-29
 reviewAfterDays: 365
 topics:
   - atlas
@@ -35,6 +35,10 @@ Atlas cung cấp 3 cơ chế tích hợp sẵn giúp bạn nhanh chóng phát hi
 ---
 
 ## Các mốc phát hành quan trọng
+
+### Ngày 29 tháng 11 năm 2026 — Rà soát tính nhất quán và khóa phân tán
+- [Tính nhất quán phân tán](/vi/docs/distributed-systems/distributed-consistency): Giới hạn đọc mạnh của DynamoDB ở bảng và LSI, phân biệt GSI/luồng dữ liệu chỉ hỗ trợ đọc hội tụ, làm rõ hai chế độ MREC/MRSC của bảng toàn cục và cách chuyển tiếp session token gắn với từng phân vùng của Cosmos DB; đồng bộ giải thích EN/VI.
+- [Khóa phân tán](/vi/docs/distributed-systems/distributed-locks): Sửa cách diễn giải token chủ sở hữu ngẫu nhiên của Redis, bổ sung cảnh báo chế độ unsafe mặc định của CP Subsystem trong Hazelcast 5.7 và phân biệt key sở hữu của etcd với token rào chắn cho tài nguyên bên ngoài; đồng bộ hướng dẫn kiểm tra fencing tại tài nguyên đích.
 
 ### Ngày 27 tháng 11 năm 2026 — Rà soát ranh giới xác thực và phân quyền
 - [Xác thực & Phân quyền](/vi/docs/backend-engineering/authentication-and-authorization): Làm rõ tenant scope phải xuất phát từ principal do máy chủ xác minh, không lấy từ tham số client; tăng cường phân quyền ở cấp tài nguyên và bổ sung kiểm thử phủ định xuyên tenant có nhãn giả định. Kiểm chứng lại NIST SP 800-63B-4 cho AAL2/AAL3, gồm yêu cầu khóa xác thực không thể xuất ở AAL3, đồng thời biên tập lại cách diễn đạt tiếng Việt. Chưa chứng nhận hoàn tất toàn bộ cặp bài.

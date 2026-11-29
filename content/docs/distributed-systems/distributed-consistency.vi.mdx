@@ -1,10 +1,10 @@
 ---
-title: "Tính nhất quán phân tán: Suy luận về điều các reader có thể quan sát"
-description: Suy luận về stale read, session guarantee, causal order, linearizability, cơ chế quorum, replica lag và đánh đổi CAP như các contract quan sát được.
+title: "Tính nhất quán phân tán: Suy luận từ những gì người đọc có thể quan sát"
+description: Giải thích dữ liệu cũ, bảo đảm theo phiên, thứ tự nhân quả, tính tuyến tính, cơ chế quorum, độ trễ sao chép và đánh đổi CAP dưới góc nhìn người đọc.
 category: distributed-systems
 level: intermediate
 status: evolving
-lastVerified: 2026-11-05
+lastVerified: 2026-11-29
 reviewAfterDays: 180
 topics: [distributed-systems, consistency, replication, stale-reads, linearizability]
 prerequisites: [partial-failure, delivery-semantics, database-replication]
@@ -16,271 +16,279 @@ concepts:
   - distributed-consistency
 ---
 
-# Tính nhất quán phân tán: Suy luận về điều các reader có thể quan sát
+# Tính nhất quán phân tán: Suy luận về những gì người đọc có thể quan sát
 
-**Tình huống minh họa (giả định):** Một khách hàng đổi địa chỉ giao hàng. API commit trên primary, nhưng lượt đọc tiếp theo qua replica còn chậm đồng bộ vẫn hiện địa chỉ cũ. Dữ liệu primary có thể vẫn đúng: ứng dụng chưa đáp ứng kỳ vọng **read-your-writes** của người dùng. Đây không phải sự cố đã xác minh với số liệu replica lag thực tế.
+**Tình huống minh họa (giả định):** Một khách hàng đổi địa chỉ giao hàng. API ghi địa chỉ vào nút chính (primary), nhưng lượt đọc tiếp theo được phục vụ bởi bản sao dữ liệu (replica) chưa đồng bộ kịp nên vẫn hiện địa chỉ cũ. Dữ liệu trên nút chính có thể đã đúng: ứng dụng chưa đáp ứng kỳ vọng **đọc lại thấy lần ghi của chính mình (read-your-writes)**. Đây không phải sự cố đã được xác minh và không dựa trên số liệu độ trễ sao chép thực tế.
 
-Consistency là hợp đồng về phiên bản và thứ tự mà reader có thể quan sát; không đồng nghĩa với durability hay transaction isolation.
+Tính nhất quán (consistency) là hợp đồng quy định người đọc có thể quan sát những phiên bản và thứ tự nào; khái niệm này khác với tính bền vững (durability) và mức cô lập giao dịch (transaction isolation).
 
 ## TL;DR
 
-> 💡 **Quy tắc bỏ túi:** Tính nhất quán không phải là dữ liệu có an toàn trên đĩa hay không (đó là tính bền vững - durability), mà là người đọc được phép thấy trạng thái nào xuyên suốt không gian và thời gian. Hãy luôn thiết kế dựa trên hợp đồng quan sát (observable contract) rõ ràng thay vì những nhãn mác tiếp thị mơ hồ như "nhất quán mạnh" hay "nhất quán cuối cùng".
+> 💡 **Quy tắc bỏ túi:** Tính nhất quán không trả lời dữ liệu đã được lưu an toàn trên đĩa hay chưa (đó là tính bền vững), mà quy định người đọc được phép thấy trạng thái nào theo thời gian và giữa các bản sao. Hãy thiết kế theo một hợp đồng quan sát rõ ràng, thay vì dựa vào những nhãn tiếp thị mơ hồ như “nhất quán mạnh” hay “nhất quán hội tụ”.
 
-- **Nhất quán là một hợp đồng quan sát (Observable contract):** Quy định rõ người đọc được phép thấy những thao tác ghi đã commit nào, theo thứ tự nhân quả ra sao và độ cũ (staleness) tối đa cho phép giữa các bản sao dữ liệu.
-- **Eventual consistency phụ thuộc điều kiện hội tụ:** Replica có thể lệch tạm thời; hội tụ cần cập nhật tiếp tục được truyền, conflict được giải quyết và các node bị lỗi được phục hồi trước khi mất dữ liệu quan trọng. Repair/retention có thể cần được vận hành riêng.
-- **Session guarantee giảm anomaly theo phiên:** Read-your-writes và monotonic reads giúp ngăn đọc lùi, nhưng có thể cần token, version, route tới primary hoặc chờ replica; không tự miễn trừ chi phí về độ trễ và tính sẵn sàng.
-- **Linearizability là điều kiện lịch sử thời gian thực:** Mỗi operation hoàn tất phải có thể được xem như có hiệu lực nguyên tử tại một điểm **giữa lời gọi và phản hồi**, bảo toàn thứ tự các operation không chồng lấn. Nó **không yêu cầu đồng hồ toàn cục đã đồng bộ**.
-- **Cạm bẫy chết người:** Xem nhẹ độ trễ replica lag như một chi tiết hạ tầng vô hại thay vì gắn session token hoặc version fence để route lượt đọc sau ghi, dẫn đến việc người dùng tưởng mất dữ liệu và liên tục thao tác lặp lại gây nghẽn hệ thống.
+- **Nhất quán là một hợp đồng quan sát:** Nêu rõ người đọc có thể thấy những lần ghi đã được xác nhận nào, chúng được sắp xếp theo quan hệ nhân quả ra sao và độ cũ tối đa giữa các bản sao.
+- **Nhất quán hội tụ cần đủ điều kiện:** Các bản sao có thể lệch nhau tạm thời; chúng chỉ hội tụ nếu bản cập nhật tiếp tục được truyền, xung đột được giải quyết và các nút gặp lỗi được khôi phục trước khi dữ liệu cần thiết bị mất. Có thể phải chủ động vận hành cơ chế đối soát và lưu giữ dữ liệu.
+- **Bảo đảm theo phiên xử lý những bất thường cụ thể:** Khả năng đọc lại thấy lần ghi của chính mình và đọc đơn điệu giúp ngăn trạng thái lùi về phiên bản cũ, nhưng có thể cần token, số phiên bản, định tuyến về nút chính hoặc chờ bản sao bắt kịp. Các cơ chế này vẫn có chi phí về độ trễ và tính sẵn sàng.
+- **Tính tuyến tính là một điều kiện về lịch sử thời gian thực:** Mỗi thao tác đã hoàn tất phải có thể được xem như có hiệu lực nguyên tử tại một thời điểm **giữa lúc được gọi và lúc trả kết quả**, đồng thời giữ nguyên thứ tự của các thao tác không chồng lấn. Tính chất này **không đòi hỏi một đồng hồ toàn cục được đồng bộ**.
+- **Rủi ro cần tránh:** Coi độ trễ sao chép là chi tiết hạ tầng vô hại thay vì dùng token phiên hoặc mốc phiên bản để định tuyến lượt đọc sau khi ghi. Người dùng có thể tưởng dữ liệu đã mất và lặp lại thao tác, tạo thêm tải không cần thiết.
 
 ```mermaid
 flowchart LR
-  W["Writer commit v2"] --> P["Primary có v2"]
-  P --> R1["Replica A có v2"]
-  P -. "replica lag" .-> R2["Replica B vẫn còn v1"]
-  U1["Reader 1"] --> R1
-  U2["Reader 2"] --> R2
+  W["Nút ghi xác nhận v2"] --> P["Nút chính có v2"]
+  P --> R1["Bản sao A có v2"]
+  P -. "độ trễ sao chép" .-> R2["Bản sao B vẫn còn v1"]
+  U1["Người đọc 1"] --> R1
+  U2["Người đọc 2"] --> R2
 ```
 
 <TermBox term="Staleness">
-**Staleness / độ cũ** là khoảng cách giữa state mới nhất đã commit và state cũ hơn mà read vẫn được phép quan sát. Khoảng cách này có thể không giới hạn, bị giới hạn theo thời gian, bị giới hạn theo version hoặc bị cấm hoàn toàn bởi read contract.
+**Staleness / độ cũ** là khoảng cách giữa phiên bản mới nhất đã được xác nhận và phiên bản cũ hơn mà một lượt đọc vẫn được phép trả về. Khoảng cách này có thể không giới hạn, bị giới hạn theo thời gian, theo số phiên bản hoặc bị cấm hoàn toàn bởi hợp đồng đọc.
 </TermBox>
 
-## Consistency nói về observation, không phải durability
+## Tính nhất quán nói về khả năng quan sát, không phải tính bền vững
 
-Một write có thể bền vững nhưng chưa lập tức nhìn thấy ở mọi nơi.
+Một lần ghi có thể đã được lưu bền vững nhưng chưa xuất hiện ngay ở mọi nơi.
 
-Ví dụ, Amazon DynamoDB document rằng một write thành công có thể đã được persist bền vững trong khi eventually consistent read tạm thời vẫn trả về giá trị cũ. Đây không phải mất dữ liệu. Đây là visibility contract.
+Ví dụ, tài liệu Amazon DynamoDB cho biết một lần ghi thành công có thể đã được lưu bền vững, trong khi lượt đọc theo mô hình nhất quán hội tụ vẫn tạm thời trả về giá trị cũ. Đây không phải là mất dữ liệu; đó là giới hạn về thời điểm dữ liệu trở nên có thể quan sát.
 
 Hãy tách các chiều sau:
 
 | Chiều | Câu hỏi |
 | --- | --- |
-| Durability | Sau khi acknowledge, write có sống sót qua failure không? |
-| Availability | Request có nhận được response ngay lúc này không? |
-| Consistency | Read này được phép quan sát những write đã commit nào? |
-| Isolation | Các transaction đồng thời trông như tương tác với nhau ra sao? |
+| Tính bền vững (durability) | Sau khi được xác nhận, dữ liệu đã ghi có còn tồn tại khi hệ thống gặp lỗi không? |
+| Tính sẵn sàng (availability) | Yêu cầu có nhận được phản hồi ở thời điểm này không? |
+| Tính nhất quán (consistency) | Lượt đọc được phép thấy những lần ghi đã xác nhận nào? |
+| Mức cô lập (isolation) | Các giao dịch đồng thời có thể quan sát lẫn nhau như thế nào? |
 
-**Consistency và isolation có liên quan nhưng không đồng nghĩa.** Isolation chủ yếu nói về cách các transaction đồng thời được biểu diễn trong một logical database history. Distributed consistency nói về điều observer thấy qua replica, session và thời gian.
+**Tính nhất quán và mức cô lập có liên quan nhưng không đồng nghĩa.** Mức cô lập chủ yếu mô tả cách các giao dịch đồng thời tương tác trong cùng một lịch sử cơ sở dữ liệu logic. Tính nhất quán phân tán mô tả những gì người đọc quan sát được qua các bản sao dữ liệu, các phiên làm việc và theo thời gian.
 
-**Không giả định mọi replica tự hội tụ vô điều kiện.** [Apache Cassandra — Repair](https://cassandra.apache.org/doc/stable/cassandra/managing/operating/repair.html) giải thích hinted handoff là best effort và repair có thể cần do operator chạy; bỏ qua những bước này có thể để lại replica lệch lâu dài.
+### Ranh giới phụ thuộc từng nhà cung cấp
 
-## Eventual consistency cho phép bất đồng tạm thời
+**Amazon DynamoDB:** Phản hồi HTTP 200 xác nhận lần ghi đã được lưu bền vững, nhưng không có nghĩa mọi hình thức đọc đều bảo đảm tính nhất quán mạnh. DynamoDB chỉ hỗ trợ đọc mạnh trên bảng và chỉ mục phụ cục bộ (LSI); chỉ mục phụ toàn cục (GSI) và luồng dữ liệu chỉ hỗ trợ đọc nhất quán hội tụ. Bảng toàn cục có hai chế độ riêng: nhất quán hội tụ đa vùng (MREC, mặc định) và nhất quán mạnh đa vùng (MRSC). MREC sao chép dữ liệu bất đồng bộ giữa các khu vực; MRSC sao chép đồng bộ sang một khu vực khác trước khi xác nhận lần ghi và hỗ trợ đọc mạnh từ mọi bản sao. Vì vậy, hãy kiểm tra đúng chế độ của bảng và loại chỉ mục đang đọc, không suy rộng từ ví dụ chỉ áp dụng cho một khu vực.
 
-Với **eventual consistency / nhất quán cuối cùng**, các replica có thể bất đồng một thời gian sau write. Nếu write dừng lại và communication tiếp tục, các replica được kỳ vọng sẽ hội tụ.
+**Azure Cosmos DB:** Mô hình nhất quán theo phiên (session consistency) bảo đảm người dùng đọc lại được lần ghi của mình và các lần ghi tiếp theo tuân theo những lần đọc trước đó trong cùng một phiên. Microsoft giới hạn bảo đảm này cho một phiên ghi duy nhất, hoặc cho nhiều bên ghi cùng chia sẻ token phiên. Token phiên gắn với từng phân vùng logic. Nếu yêu cầu của cùng một người dùng có thể được xử lý bởi nhiều máy chủ ứng dụng, hãy chuyển tiếp nguyên vẹn token mới nhất của phân vùng liên quan. SDK client được tạo lại cũng có bộ nhớ token mới; cho tới khi token liên quan được gửi vào hoặc một lần ghi mới cập nhật lại bộ nhớ này, lượt đọc tới phân vùng đó có thể ứng xử như lượt đọc nhất quán hội tụ.
+
+**Không giả định mọi bản sao đều tự hội tụ vô điều kiện.** [Apache Cassandra — Repair](https://cassandra.apache.org/doc/stable/cassandra/managing/operating/repair.html) cho biết cơ chế chuyển tiếp bản ghi bị bỏ lỡ (hinted handoff) chỉ mang tính best effort; người vận hành có thể phải chủ động chạy repair để đối soát các bản sao. Bỏ qua việc này có thể khiến dữ liệu giữa các bản sao lệch nhau trong thời gian dài.
+
+## Nhất quán hội tụ cho phép các bản sao bất đồng tạm thời
+
+Với **eventual consistency / nhất quán hội tụ**, các bản sao có thể bất đồng trong một khoảng thời gian sau khi có lần ghi mới. Nếu các lần ghi ngừng lại và liên lạc giữa các nút tiếp tục được duy trì, các bản sao cuối cùng sẽ hội tụ.
 
 Định nghĩa đó không tự động cung cấp:
 
-- read-your-writes;
-- monotonic reads;
-- giới hạn staleness tối đa;
-- causal ordering;
-- linearizability.
+- khả năng đọc lại thấy lần ghi của chính mình;
+- đọc đơn điệu, không quay về phiên bản cũ hơn;
+- giới hạn tối đa của độ cũ;
+- thứ tự nhân quả;
+- tính tuyến tính.
 
-Một hệ thống có thể eventual converge trong khi user vẫn gặp hành vi khó hiểu ở khoảng thời gian trước đó.
+Một hệ thống vẫn có thể hội tụ sau cùng, trong khi người dùng gặp hành vi khó hiểu trong khoảng thời gian chờ các bản sao đồng bộ.
 
 ```mermaid
 sequenceDiagram
-  participant C as Client
-  participant P as Primary
-  participant R as Replica đang lag
-  C->>P: đổi tên profile thành Ada
-  P-->>C: success
-  C->>R: GET profile
+  participant C as Ứng dụng khách
+  participant P as Nút chính
+  participant R as Bản sao đang chậm đồng bộ
+  C->>P: đổi tên hồ sơ thành Ada
+  P-->>C: xác nhận thành công
+  C->>R: GET hồ sơ
   R-->>C: tên cũ
-  P-->>R: replicate version mới sau đó
-  C->>R: GET profile lại
+  P-->>R: truyền phiên bản mới sang sau đó
+  C->>R: GET hồ sơ lần nữa
   R-->>C: Ada
 ```
 
-## Session guarantee loại bỏ từng loại anomaly cụ thể
+## Bảo đảm theo phiên xử lý những bất thường cụ thể
 
-Nhiều ứng dụng không cần mọi reader trên toàn cầu lập tức thấy write mới nhất. Chúng cần guarantee hẹp hơn cho một user hoặc session.
+Nhiều ứng dụng không cần mọi người đọc ở mọi nơi đều thấy lần ghi mới nhất ngay lập tức. Chúng chỉ cần một bảo đảm hẹp hơn cho từng người dùng hoặc phiên làm việc.
 
-### Read-your-writes
+### Đọc lại thấy lần ghi của chính mình (read-your-writes)
 
-**Read-your-writes** nghĩa là sau khi client thấy write của chính mình thành công, các read tiếp theo trong session liên quan không trả về state cũ hơn write đó.
+**Read-your-writes** nghĩa là sau khi ứng dụng khách nhận xác nhận lần ghi của mình thành công, những lượt đọc tiếp theo trong cùng phiên không được trả về trạng thái cũ hơn lần ghi đó.
 
 Cơ chế triển khai thường gặp:
 
-- route read tiếp theo của user về writer hoặc primary;
-- chờ replica catch up đến log position bắt buộc;
-- mang theo session token hoặc version fence và không dùng replica đang đứng sau fence;
-- chỉ dùng stronger read cho post-write path.
+- định tuyến lượt đọc tiếp theo của người dùng về nút ghi hoặc nút chính;
+- chờ bản sao bắt kịp vị trí nhật ký bắt buộc;
+- gửi kèm token phiên hoặc mốc phiên bản và không dùng bản sao còn đứng sau mốc đó;
+- chỉ dùng chế độ đọc mạnh hơn cho đường đọc ngay sau khi ghi.
 
-### Monotonic reads
+### Đọc đơn điệu (monotonic reads)
 
-**Monotonic reads / đọc đơn điệu** nghĩa là khi client đã thấy version `v5`, các read sau trong cùng session không quay ngược lại `v4`.
+**Đọc đơn điệu (monotonic reads)** nghĩa là khi ứng dụng khách đã thấy phiên bản `v5`, những lượt đọc tiếp theo trong cùng phiên không được quay về `v4`.
 
-Điều này quan trọng ngay cả khi client đó không tự write. Load balancer gửi các read tuần tự sang replica ở các replication position khác nhau có thể làm state trông như đi ngược thời gian.
+Điều này vẫn quan trọng khi ứng dụng khách không tự ghi dữ liệu. Nếu bộ cân bằng tải gửi các lượt đọc liên tiếp tới những bản sao có vị trí sao chép khác nhau, trạng thái mà người dùng thấy có thể như đang quay ngược thời gian.
 
 ```mermaid
 flowchart LR
-  S["Session"] --> A["Đọc replica A: v5"]
-  A --> B{"Replica kế tiếp ít nhất v5?"}
-  B -- "có" --> C["Serve v5 hoặc mới hơn"]
-  B -- "không" --> D["Chờ, reroute hoặc reject"]
+  S["Phiên làm việc"] --> A["Đọc bản sao A: v5"]
+  A --> B{"Bản sao tiếp theo có ít nhất v5?"}
+  B -- "có" --> C["Trả về v5 hoặc mới hơn"]
+  B -- "không" --> D["Chờ, chuyển hướng hoặc từ chối"]
 ```
 
-## Causal consistency giữ đúng thứ tự nhân quả
+## Nhất quán nhân quả giữ đúng quan hệ trước–sau
 
-Nếu operation B phụ thuộc operation A, hệ thống có causal consistency không để observer thấy B mà chưa thấy effect liên quan của A.
+Nếu thao tác B phụ thuộc thao tác A, hệ thống có tính nhất quán nhân quả sẽ không để người quan sát thấy B trước khi thấy tác động liên quan của A.
 
 Ví dụ:
 
-1. user publish một post;
-2. service khác tạo comment tham chiếu post đó;
-3. reader không nên thấy comment trong một thế giới mà post vẫn chưa tồn tại.
+1. người dùng đăng một bài viết;
+2. dịch vụ khác tạo bình luận tham chiếu tới bài viết đó;
+3. người đọc không nên thấy bình luận trong khi bài viết được nhắc tới vẫn chưa xuất hiện.
 
 <TermBox term="Causal Consistency">
-**Causal consistency / nhất quán nhân quả** giữ thứ tự của các operation có quan hệ nguyên nhân-kết quả, trong khi các operation concurrent độc lập vẫn có thể được các reader khác nhau quan sát theo thứ tự khác nhau.
+**Tính nhất quán nhân quả (causal consistency)** giữ đúng thứ tự giữa các thao tác có quan hệ nguyên nhân–kết quả. Những thao tác độc lập xảy ra đồng thời vẫn có thể được các người đọc khác nhau quan sát theo thứ tự khác nhau.
 </TermBox>
 
-Causal consistency mạnh hơn eventual consistency không ràng buộc, nhưng yếu hơn việc yêu cầu một global real-time order cho mọi operation.
+Tính nhất quán nhân quả mạnh hơn mô hình nhất quán hội tụ không có ràng buộc thứ tự, nhưng yếu hơn yêu cầu mọi thao tác đều tuân theo một thứ tự thời gian thực toàn cục.
 
-## Linearizability hành xử như chỉ có một bản sao hiện tại
+## Tính tuyến tính khiến mỗi đối tượng như chỉ có một bản sao hiện tại
 
-Một read/write object **linearizable / có tính tuyến tính** hành xử như thể mỗi operation có hiệu lực atomically tại một điểm giữa invocation và response, và thứ tự đó tôn trọng real time.
+Một đối tượng hỗ trợ đọc/ghi có **tính tuyến tính (linearizability)** hoạt động như thể mỗi thao tác có hiệu lực nguyên tử tại một thời điểm giữa lúc bắt đầu và lúc trả kết quả; thứ tự này phải tôn trọng quan hệ thời gian thực giữa các thao tác.
 
-Nếu write `W1` hoàn tất trước khi read `R1` bắt đầu, `R1` không được phép trả về value cũ hơn `W1` cho object đó.
+Nếu lần ghi `W1` hoàn tất trước khi lượt đọc `R1` bắt đầu, `R1` không được trả về giá trị cũ hơn giá trị do `W1` ghi trên cùng đối tượng.
 
 <TermBox term="Linearizability">
-**Linearizability** là consistency property theo real time cho operation trên một object: các operation đã hoàn tất xuất hiện trong một thứ tự duy nhất tôn trọng real-time precedence. Nó mạnh hơn eventual consistency hoặc session consistency và không nên bị nhầm với transaction serializability.
+**Tính tuyến tính** là thuộc tính nhất quán theo thời gian thực của các thao tác trên cùng một đối tượng: mọi thao tác đã hoàn tất phải xuất hiện trong một thứ tự duy nhất, tôn trọng việc thao tác nào hoàn tất trước. Tính chất này mạnh hơn nhất quán hội tụ hoặc nhất quán theo phiên, nhưng không đồng nghĩa với tính khả tuần tự của giao dịch (transaction serializability).
 </TermBox>
 
-Google Cloud Spanner document external consistency cho transaction, mạnh hơn linearizability trên một object vì nó còn ràng buộc thứ tự transaction.
+Tài liệu Google Cloud Spanner mô tả tính nhất quán bên ngoài (external consistency) cho giao dịch. Bảo đảm này mạnh hơn tính tuyến tính trên một đối tượng vì nó còn ràng buộc thứ tự giữa các giao dịch.
 
-## Bounded staleness làm độ lag trở nên tường minh
+## Giới hạn độ cũ giúp định lượng độ trễ
 
-Một số workload chấp nhận dữ liệu cũ nếu giới hạn được nói rõ.
+Một số khối lượng công việc có thể chấp nhận dữ liệu cũ, miễn là giới hạn được nêu rõ.
 
-Một **bounded-staleness** contract có thể nói read được phép chậm tối đa:
+Hợp đồng **bounded staleness (độ cũ có giới hạn)** có thể quy định lượt đọc được phép chậm tối đa:
 
 - `K` version; hoặc
-- `T` giây.
+- `T` giây, tùy giới hạn nào đạt tới trước.
 
-Azure Cosmos DB document bounded staleness theo các dạng này và tách riêng session consistency có read-your-writes behavior.
+Azure Cosmos DB định nghĩa độ cũ có giới hạn theo hai cách này và phân biệt rõ mô hình nhất quán theo phiên, vốn cung cấp khả năng đọc lại thấy lần ghi của chính mình.
 
-Đây thường dễ vận hành hơn lời hứa mơ hồ “thường khá mới”, vì product có thể quyết định bound nào chấp nhận được cho từng path.
+Cách cam kết này dễ vận hành hơn lời hứa mơ hồ như “dữ liệu thường khá mới”, vì sản phẩm có thể chọn giới hạn phù hợp cho từng luồng nghiệp vụ.
 
-## Quorum là cơ chế, không phải tên guarantee
+## Quorum là cơ chế phối hợp, không phải tên của một bảo đảm
 
-Replication system thường dùng quorum. Với `N` replica, write có thể chờ `W` acknowledgement và read có thể hỏi `R` replica.
+Hệ thống sao chép dữ liệu thường dùng quorum (đủ số phiếu cần thiết để quyết định). Với `N` bản sao, một lần ghi có thể chờ `W` xác nhận; một lượt đọc có thể hỏi `R` bản sao.
 
-Giao nhau như `R + W > N` có thể giúp một read gặp ít nhất một replica từng tham gia successful write mới nhất theo assumptions của model.
+Điều kiện giao nhau như `R + W > N` có thể giúp một lượt đọc gặp ít nhất một bản sao từng tham gia lần ghi thành công mới nhất, nếu các giả định của giao thức được đáp ứng.
 
-Nhưng **quorum arithmetic tự nó không chứng minh linearizability**. Correctness còn phụ thuộc các chi tiết như:
+Nhưng **phép tính quorum tự nó không chứng minh được tính tuyến tính**. Tính đúng đắn còn phụ thuộc vào những chi tiết như:
 
-- version được sắp thứ tự ra sao;
-- concurrent write conflict thế nào;
-- replica fail/chậm rejoin ra sao;
-- read repair hoặc chọn newest version có đúng không;
-- membership có đổi được không;
-- “successful write” thực sự nghĩa là gì.
+- các phiên bản được sắp thứ tự như thế nào;
+- xung đột giữa những lần ghi đồng thời được xử lý ra sao;
+- bản sao gặp lỗi hoặc tham gia lại chậm được xử lý thế nào;
+- cơ chế sửa khi đọc (read repair) hoặc chọn phiên bản mới nhất có đúng không;
+- tập thành viên có thể thay đổi trong điều kiện nào;
+- “lần ghi thành công” thực sự có nghĩa gì.
 
-Hãy xem quorum là một phần protocol cần phân tích, không phải từ đồng nghĩa của “strong consistency”.
+Hãy xem quorum là một phần của giao thức cần được phân tích, không phải từ đồng nghĩa với “nhất quán mạnh”.
 
-## CAP áp dụng khi có network partition
+## CAP áp dụng khi mạng bị phân vùng
 
-CAP thường bị rút gọn thành “pick two of three”, làm mất phần hữu ích nhất.
+CAP thường bị rút gọn thành câu “chọn hai trong ba”, nhưng cách nói đó bỏ mất phần quan trọng nhất của kết quả.
 
-Kết quả Gilbert-Lynch formalize đánh đổi giữa **linearizable consistency** và **availability** khi network partition ngăn các component cần phối hợp liên lạc với nhau.
+Kết quả của Gilbert–Lynch hình thức hóa sự đánh đổi giữa **tính nhất quán tuyến tính** và **tính sẵn sàng** khi phân vùng mạng ngăn các thành phần cần phối hợp liên lạc với nhau.
 
 ```mermaid
 flowchart TB
-  A["Replica A"] -.- X["Network partition"]
-  X -.- B["Replica B"]
-  A --> C{"Service giữ điều gì?"}
-  C --> D["Reject hoặc delay một số operation để giữ linearizable state"]
-  C --> E["Serve độc lập và chấp nhận consistency yếu hơn"]
+  A["Bản sao A"] -.- X["Phân vùng mạng"]
+  X -.- B["Bản sao B"]
+  A --> C{"Dịch vụ ưu tiên điều gì?"}
+  C --> D["Từ chối hoặc trì hoãn một số thao tác để giữ trạng thái tuyến tính"]
+  C --> E["Tiếp tục phục vụ độc lập và chấp nhận bảo đảm nhất quán yếu hơn"]
 ```
 
 Các boundary quan trọng:
 
-- partition tolerance không phải performance feature có thể tùy ý tắt trên network thực;
-- CAP không nói latency ngừng quan trọng khi không có partition;
-- CAP không phân loại toàn bộ database mãi mãi chỉ bằng nhãn “CP” hoặc “AP” cho mọi operation;
-- operation và read mode khác nhau có thể chọn trade-off khác nhau.
+- khả năng chịu phân vùng không phải một tính năng hiệu năng có thể tùy ý tắt trên mạng thực;
+- CAP không nói rằng độ trễ không còn quan trọng khi mạng không bị phân vùng;
+- CAP không gắn nhãn cố định “CP” hoặc “AP” cho mọi thao tác của một cơ sở dữ liệu;
+- các thao tác và chế độ đọc khác nhau có thể chọn cách đánh đổi khác nhau.
 
-Khi không có partition, hệ thống vẫn đánh đổi latency, coordination cost, freshness và throughput.
+Ngay cả khi mạng không bị phân vùng, hệ thống vẫn phải đánh đổi giữa độ trễ, chi phí phối hợp, độ mới của dữ liệu và thông lượng.
 
 ## Chọn guarantee từ product invariant
 
-Đừng bắt đầu từ checkbox của database. Bắt đầu từ invariant user nhìn thấy.
+Đừng bắt đầu từ một tùy chọn trong cấu hình cơ sở dữ liệu. Hãy bắt đầu từ điều kiện nghiệp vụ mà người dùng cần được bảo đảm.
 
-| Product path | Observation requirement thường gặp |
+| Luồng nghiệp vụ | Yêu cầu quan sát thường gặp |
 | --- | --- |
-| user sửa profile rồi reload | read-your-writes |
-| analytics dashboard | bounded hoặc eventual staleness có thể chấp nhận |
-| trừ inventory trước khi approve checkout | có thể cần coordination mạnh hơn |
-| social feed ranking | eventual consistency có thể ổn |
-| revoke authorization | stale read có thể nhạy cảm về security |
-| workflow step phụ thuộc step trước | causal hoặc read có version fence rõ |
+| người dùng sửa hồ sơ rồi tải lại trang | phải đọc lại thấy lần ghi của chính mình |
+| bảng điều khiển phân tích | có thể chấp nhận độ cũ bị giới hạn hoặc nhất quán hội tụ |
+| trừ tồn kho trước khi duyệt thanh toán | có thể cần phối hợp mạnh hơn |
+| xếp hạng bảng tin mạng xã hội | nhất quán hội tụ thường có thể đáp ứng |
+| thu hồi quyền truy cập | đọc dữ liệu cũ có thể tạo rủi ro bảo mật |
+| bước sau phụ thuộc bước trước trong quy trình | cần giữ thứ tự nhân quả hoặc dùng mốc phiên bản khi đọc |
 
-Guarantee mạnh hơn có thể tốn latency hoặc coordination hơn. Guarantee yếu hơn có thể đẩy complexity sang reconciliation và UX của application.
+Bảo đảm mạnh hơn có thể làm tăng độ trễ và chi phí phối hợp. Bảo đảm yếu hơn có thể chuyển phần phức tạp sang khâu đối soát dữ liệu và trải nghiệm người dùng.
 
 ## Kịch bản minh họa (giả định): cập nhật xong nhưng đọc bản cũ
 
-Người dùng đổi địa chỉ giao hàng trên đơn hàng vừa đặt. API ghi vào database PostgreSQL primary và trả về phản hồi thành công. Trình duyệt lập tức tải trang xác nhận, nhưng request GET đó bị bộ cân bằng tải điều hướng sang một read replica đang bị trễ sao chép (replica lag) 900 ms.
+Người dùng đổi địa chỉ giao hàng của đơn hàng vừa đặt. API ghi dữ liệu vào nút chính của PostgreSQL và trả về xác nhận thành công. Trình duyệt tải ngay trang xác nhận, nhưng bộ cân bằng tải chuyển yêu cầu GET tới một bản sao chỉ đọc đang chậm đồng bộ 900 ms.
 
-Trang web vẫn hiển thị địa chỉ cũ. Người dùng hoang mang bấm cập nhật lại lần nữa. Workflow hạ nguồn giờ đây ghi nhận hai lượt ghi hợp lệ và đội ngũ chăm sóc khách hàng nhận được ticket khiếu nại "website làm mất dữ liệu của tôi" dù không hề có lượt ghi đã commit nào bị mất mát.
+Trang web vẫn hiển thị địa chỉ cũ. Người dùng lo lắng và bấm cập nhật lần nữa. Quy trình xử lý phía sau ghi nhận hai lần cập nhật hợp lệ; đội ngũ chăm sóc khách hàng nhận được phiếu khiếu nại “website làm mất dữ liệu của tôi”, dù không có lần ghi nào đã được xác nhận bị mất.
 
-**Hậu quả:** Người dùng thấy trạng thái hệ thống đi lùi về quá khứ sau một thao tác thành công, dẫn đến việc lặp lại thao tác không cần thiết và đánh mất niềm tin vào hệ thống.
+**Hậu quả:** Sau khi thao tác thành công, người dùng lại nhìn thấy trạng thái cũ, nên có thể lặp lại thao tác không cần thiết và mất niềm tin vào hệ thống.
 
-**Nguyên nhân cốt lõi:** Đội ngũ phát triển xem nhẹ độ trễ sao chép bất đồng bộ (asynchronous replica lag) như một chi tiết hạ tầng vô hại thay vì thiết lập một hợp đồng nhất quán đọc-sau-khi-ghi (read-your-writes) cho hành trình người dùng ngay sau thao tác cập nhật.
+**Nguyên nhân cốt lõi:** Đội ngũ phát triển xem độ trễ sao chép bất đồng bộ như một chi tiết hạ tầng vô hại, thay vì thiết lập bảo đảm đọc lại thấy lần ghi của chính người dùng trong hành trình ngay sau khi cập nhật.
 
-**Cách khắc phục chuẩn:** Gắn phiên bản đã commit hoặc vị trí replication log vào session của người dùng, rồi định tuyến (route) lượt đọc kế tiếp về thẳng primary hoặc về replica đã đuổi kịp mốc version fence đó. Giữ lưu lượng duyệt xem thông thường trên các replica nhất quán cuối cùng (eventual consistency) nếu việc đọc dữ liệu cũ trong vài giây là chấp nhận được. Đồng thời đo lường độ trễ replica lag và tỷ lệ fallback về primary để duy trì khả năng quan sát (observability) cho hệ thống.
+**Cách khắc phục chuẩn:** Gắn phiên bản đã xác nhận hoặc vị trí trong nhật ký sao chép vào phiên làm việc của người dùng, sau đó định tuyến lượt đọc kế tiếp về nút chính hoặc tới bản sao đã bắt kịp mốc phiên bản đó. Nếu chấp nhận được việc đọc dữ liệu cũ trong vài giây, vẫn có thể phục vụ các lượt xem thông thường từ những bản sao dùng mô hình nhất quán hội tụ. Đồng thời đo độ trễ sao chép và tỷ lệ phải chuyển lượt đọc về nút chính để theo dõi hoạt động của hệ thống.
 
-## Sự cố nhất quán thường bắt nguồn từ lỗi định tuyến
+## Lỗi nhất quán thường bắt nguồn từ việc định tuyến lượt đọc
 
-Khi điều tra các trường hợp đọc dữ liệu cũ hoặc mâu thuẫn, hãy kiểm tra toàn bộ đường dẫn quan sát (observation path):
+Khi điều tra trường hợp đọc dữ liệu cũ hoặc mâu thuẫn, hãy kiểm tra toàn bộ đường đi của dữ liệu tới người đọc:
 
-- Replica nào đã phục vụ yêu cầu đọc;
-- Replica đó đang ở phiên bản hoặc vị trí log nào;
-- Client trước đó đã quan sát thấy phiên bản nào;
-- Session token hoặc version fence có sống sót qua proxy và các lượt retry không;
-- Quá trình failover có thay đổi node writer hoặc tập hợp replica không;
-- Tầng cache (Redis, CDN) có tạo thêm một lớp dữ liệu cũ không;
-- Ứng dụng có đang âm thầm trộn lẫn API đọc mạnh (strong read) với API đọc nhất quán cuối cùng (eventual read) không.
+- Bản sao nào đã phục vụ lượt đọc;
+- Bản sao đó đang ở phiên bản hoặc vị trí nhật ký nào;
+- Ứng dụng khách đã từng quan sát phiên bản nào trước đó;
+- Token phiên hoặc mốc phiên bản có được giữ nguyên qua proxy và các lần thử lại không;
+- Việc chuyển đổi dự phòng có thay đổi nút ghi hoặc tập hợp bản sao không;
+- Bộ nhớ đệm (Redis, CDN) có tạo thêm một lớp dữ liệu cũ không;
+- Ứng dụng có vô tình trộn API đọc mạnh với API chỉ bảo đảm nhất quán hội tụ không.
 
-Hệ thống lưu trữ bên dưới có thể tuân thủ 100% hợp đồng cam kết trong tài liệu, trong khi ứng dụng phía trên vẫn vi phạm hợp đồng mà người dùng nhìn thấy chỉ vì cơ chế định tuyến bất cẩn.
+Hệ thống lưu trữ có thể tuân thủ đầy đủ bảo đảm đã công bố, trong khi ứng dụng vẫn vi phạm kỳ vọng của người dùng chỉ vì định tuyến lượt đọc không đúng.
 
 ## Tự kiểm tra
 
-Một người dùng cập nhật `status=PAID`, nhận được thông báo thành công, rồi lập tức gửi yêu cầu đọc từ một region khác và thấy `status=PENDING`. Năm giây sau, cùng yêu cầu đọc đó lại trả về `PAID`. Liệu tính bền vững (durability) của hệ thống có nhất thiết bị vi phạm không?
+Một người dùng cập nhật `status=PAID`, nhận được xác nhận thành công, rồi lập tức đọc dữ liệu từ một khu vực khác và thấy `status=PENDING`. Năm giây sau, cùng lượt đọc đó trả về `status=PAID`. Liệu tính bền vững của dữ liệu có nhất thiết đã bị vi phạm không?
 
 <details>
 <summary>Xem giải thích chi tiết</summary>
 
-Hoàn toàn không. Lượt ghi có thể đã được lưu trữ bền vững trên đĩa ngay từ đầu, trong khi đường dẫn đọc liên vùng (cross-region) được thiết kế cho phép có độ trễ nhất định. Câu hỏi đầu tiên cần làm rõ là: Hợp đồng nhất quán nào đang chi phối lượt đọc liên vùng này? Nếu nghiệp vụ bắt buộc phải đạt được read-your-writes, ứng dụng cần thiết lập kênh đọc mạnh hơn, mang theo session token, version fence hoặc quy tắc định tuyến phù hợp. Nếu hệ thống chỉ cam kết nhất quán cuối cùng (eventual consistency), thì việc quan sát thấy dữ liệu cũ tạm thời là hoàn toàn hợp lệ theo đúng hợp đồng thiết kế.
+Hoàn toàn không. Lần ghi có thể đã được lưu bền vững ngay từ đầu, trong khi đường đọc giữa các khu vực được phép có độ trễ. Trước tiên cần xác định bảo đảm nhất quán nào áp dụng cho lượt đọc đó. Nếu nghiệp vụ yêu cầu người dùng phải đọc lại thấy lần ghi của chính mình, ứng dụng cần dùng chế độ đọc mạnh hơn, gửi kèm token phiên hoặc mốc phiên bản, hay định tuyến tới bản sao phù hợp. Nếu hệ thống chỉ cam kết nhất quán hội tụ, việc tạm thời đọc thấy dữ liệu cũ vẫn nằm trong giới hạn đã công bố.
 
 </details>
 
-## Checklist review
+## Danh sách kiểm tra khi rà soát
 
-- [ ] **Observation contract:** Nói rõ committed write nào từng read path bắt buộc phải quan sát được.
-- [ ] **Read-your-writes:** Bảo vệ user journey cần phản ánh ngay write thành công của chính user đó.
-- [ ] **Monotonic reads:** Không để session quay lại version cũ hơn khi điều đó gây khó hiểu hoặc không an toàn.
-- [ ] **Causal order:** Giữ dependency nguyên nhân-kết quả khi state sau vô nghĩa nếu thiếu state trước.
-- [ ] **Staleness bound:** Dùng bound theo thời gian/version khi eventual freshness chấp nhận được nhưng lag vô hạn thì không.
-- [ ] **Replica lag:** Đo lag và đưa serving replica/version vào production evidence.
-- [ ] **Quorum semantics:** Kiểm chứng toàn protocol thay vì giả định quorum arithmetic đồng nghĩa linearizability.
-- [ ] **Partition behavior:** Quyết định operation nào delay, fail hoặc yếu guarantee khi communication bị cắt.
-- [ ] **Cache layers:** Đưa CDN, application cache và client cache vào consistency model.
+- [ ] **Hợp đồng quan sát:** Nêu rõ mỗi đường đọc bắt buộc phải thấy những lần ghi đã xác nhận nào.
+- [ ] **Đọc lại thấy lần ghi của mình:** Bảo vệ hành trình người dùng cần phản ánh ngay lần ghi vừa thành công.
+- [ ] **Đọc đơn điệu:** Không để phiên làm việc quay về phiên bản cũ hơn khi điều đó gây khó hiểu hoặc mất an toàn.
+- [ ] **Thứ tự nhân quả:** Giữ quan hệ trước–sau khi trạng thái sau phụ thuộc vào trạng thái trước.
+- [ ] **Giới hạn độ cũ:** Quy định giới hạn theo thời gian hoặc số phiên bản khi chấp nhận dữ liệu cũ nhưng không chấp nhận độ trễ vô hạn.
+- [ ] **Độ trễ bản sao:** Đo độ trễ và ghi nhận bản sao/phiên bản đã phục vụ trong bằng chứng vận hành.
+- [ ] **Ngữ nghĩa quorum:** Kiểm tra toàn bộ giao thức, không mặc định phép tính quorum đồng nghĩa với tính tuyến tính.
+- [ ] **Ứng xử khi mạng bị phân vùng:** Quyết định thao tác nào sẽ chờ, thất bại hoặc dùng bảo đảm yếu hơn khi các nút mất liên lạc.
+- [ ] **Các tầng bộ nhớ đệm:** Tính cả CDN, bộ nhớ đệm ứng dụng và bộ nhớ đệm phía người dùng vào mô hình nhất quán.
 
-## Agent rule
+## Quy tắc dành cho trợ lý tự động
 
-- [ ] **Gọi tên guarantee, không gọi tên product:** Dịch “strong”, “eventual” hoặc vendor label thành behavior quan sát được.
-- [ ] **Recover read path:** Xác định writer, replica, routing, cache, session state và version propagation trước khi chẩn đoán inconsistency.
-- [ ] **Tôn trọng scope:** Không suy ra global linearizability từ một strongly consistent API, một quorum equation hoặc behavior của một region.
-- [ ] **Tách các chiều:** Giữ durability, availability, consistency và transaction isolation riêng biệt trong giải thích và test.
-- [ ] **Mô hình partition behavior:** Nói rõ chuyện gì xảy ra khi replica không phối hợp được thay vì lặp “CAP nghĩa là pick two.”
-- [ ] **Chứng minh invariant user nhìn thấy:** Test post-write read, replica switching, failover, stale cache và session-token loss theo product contract.
+- [ ] **Nêu bảo đảm thay vì chỉ nêu tên sản phẩm:** Chuyển các nhãn “strong”, “eventual” hoặc tên riêng của nhà cung cấp thành hành vi có thể quan sát.
+- [ ] **Lần theo đường đọc:** Xác định nút ghi, bản sao, định tuyến, bộ nhớ đệm, trạng thái phiên và cách truyền phiên bản trước khi chẩn đoán dữ liệu không nhất quán.
+- [ ] **Giữ đúng phạm vi:** Không suy ra tính tuyến tính toàn cục từ một API đọc mạnh, một công thức quorum hoặc hành vi của một khu vực.
+- [ ] **Tách các khía cạnh:** Phân biệt tính bền vững, tính sẵn sàng, tính nhất quán và mức cô lập giao dịch trong giải thích lẫn kiểm thử.
+- [ ] **Mô tả hành vi khi mạng bị phân vùng:** Nêu rõ điều gì xảy ra khi các bản sao không thể phối hợp, thay vì lặp lại câu “CAP là chọn hai trong ba”.
+- [ ] **Kiểm chứng điều kiện nghiệp vụ người dùng nhìn thấy:** Kiểm thử lượt đọc sau khi ghi, chuyển đổi bản sao, chuyển đổi dự phòng, bộ nhớ đệm cũ và việc mất token phiên theo đúng hợp đồng sản phẩm.
 
 ## Nguồn
 
-Nguồn chính kiểm tra ngày **2026-11-05**:
+Nguồn chính được kiểm tra lại ngày **2026-11-29**:
 
 - [Amazon DynamoDB — Read consistency](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html)
-- [Azure Cosmos DB — Consistency level choices](https://learn.microsoft.com/en-us/azure/cosmos-db/consistency-levels)
+- [Amazon DynamoDB — Global tables and consistency modes](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GlobalTables.html)
+- [Azure Cosmos DB — Consistency level choices and session-token scope](https://learn.microsoft.com/en-us/azure/cosmos-db/consistency-levels)
+- [Azure Cosmos DB — Manage consistency and propagate session tokens across application instances](https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-manage-consistency)
 - [Google Cloud Spanner — TrueTime and external consistency](https://docs.cloud.google.com/spanner/docs/true-time-external-consistency)
 - [Gilbert & Lynch — Brewer's conjecture and the feasibility of Consistent, Available, Partition-Tolerant web services](https://groups.csail.mit.edu/tds/papers/Gilbert/Brewer6.pdf)
