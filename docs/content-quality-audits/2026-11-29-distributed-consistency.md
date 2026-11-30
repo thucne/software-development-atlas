@@ -8,7 +8,7 @@
 
 Read both complete lessons, including frontmatter and canonical concept mapping; hypothetical stale-read opening; TL;DR; staleness term box; durability/availability/consistency/isolation comparison; eventual convergence and Cassandra repair; read-your-writes and monotonic reads; causal consistency; linearizability; bounded staleness; quorum arithmetic; CAP partition boundary; product-invariant decision table; second hypothetical stale-read scenario; operational debugging path; self-check and answer; review checklist; agent rule; internal links; and source list.
 
-EN and VI retain the same outcomes and caveats. A section-by-section Vietnamese editorial pass replaces English verbs and noun phrases in Vietnamese syntax, translates explanatory labels and diagram text, and introduces standard terms in Vietnamese before retaining their English API/protocol labels where useful.
+EN and VI retain the same outcomes and caveats. A section-by-section Vietnamese editorial pass replaces English verbs and noun phrases in Vietnamese syntax, translates explanatory labels and diagram text, and introduces standard terms in Vietnamese before retaining their English API/protocol labels where useful. The final pass also localizes the remaining mixed-language headings for provider boundaries and product invariants.
 
 ## Important claims checked against primary sources
 
