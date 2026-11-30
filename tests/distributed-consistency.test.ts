@@ -78,6 +78,11 @@ describe('Distributed Consistency lesson', () => {
     const en = readLesson(lessonPaths.en);
     const vi = readLesson(lessonPaths.vi);
 
+    expect(vi).toContain('Các ranh giới quan trọng:');
+    expect(vi).toContain('## Chọn mức nhất quán dựa trên điều kiện nghiệp vụ cần bảo vệ');
+    expect(vi).not.toContain('Các boundary quan trọng');
+    expect(vi).not.toContain('product invariant');
+
     expect(en).toContain('Strongly consistent reads are supported on tables and local secondary indexes (LSIs), but not on global secondary indexes (GSIs) or streams.');
     expect(vi).toContain('DynamoDB chỉ hỗ trợ đọc mạnh trên bảng và chỉ mục phụ cục bộ (LSI); chỉ mục phụ toàn cục (GSI) và luồng dữ liệu chỉ hỗ trợ đọc nhất quán hội tụ.');
     expect(en).toContain('MREC), the default');
