@@ -96,7 +96,7 @@ Nếu khóa không có thời hạn, một bên giữ khóa đã bị crash có 
 3. nếu việc gia hạn dừng đủ lâu, dịch vụ điều phối làm lease hết hạn;
 4. một bên đang chờ khác có thể giành khóa.
 
-Điều này cần cho liveness, nhưng tạo ra một vấn đề safety tinh vi.
+Điều này cần cho tính tiến triển (liveness), nhưng cũng tạo ra một vấn đề an toàn (safety) tinh vi.
 
 Một tiến trình có thể ngừng gia hạn **mà chưa hề chết**. Nguyên nhân có thể gồm:
 
@@ -113,7 +113,7 @@ Vì vậy, timeout hoặc TTL chỉ trả lời câu hỏi “khi nào hệ th�
 
 **Lưu ý về Redis:** [Tài liệu khóa phân tán của Redis](https://redis.io/docs/latest/develop/use/patterns/distributed-locks/) dùng một giá trị chủ sở hữu ngẫu nhiên để đoạn script mở khóa chỉ xóa đúng khóa do ứng dụng khách đó tạo; tài liệu cũng nêu rõ các giả định về sai lệch đồng hồ và thời hạn hiệu lực của khóa. Giá trị ngẫu nhiên này **không phải** token rào chắn tăng đơn điệu. Công thức Redis không tự buộc tài nguyên bên ngoài từ chối thao tác ghi của tiến trình cũ; khi cần bảo vệ dữ liệu, ứng dụng phải dùng token có thứ tự riêng hoặc kiểm tra phiên bản có điều kiện ngay tại tài nguyên đích.
 
-## Fencing token giúp stale holder bị từ chối
+## Token rào chắn giúp từ chối bên giữ khóa đã hết quyền
 
 <TermBox term="Fencing token">
 **Fencing token / token rào chắn** là số thứ tự quyền sở hữu tăng đơn điệu, được cấp mỗi khi khóa chuyển sang bên sở hữu mới.
@@ -128,16 +128,16 @@ sequenceDiagram
   participant A as Tiến trình A
   participant C as Dịch vụ khóa
   participant B as Tiến trình B
-  participant R as Protected resource
+  participant R as Tài nguyên được bảo vệ
 
   A->>C: giành khóa
   C-->>A: lease, token rào chắn 41
   A--xC: tạm dừng do GC; lease hết hạn
   B->>C: giành khóa
   C-->>B: lease, token rào chắn 42
-  B->>R: mutate với token 42
+  B->>R: ghi dữ liệu với token 42
   R-->>B: chấp nhận; ghi nhớ 42
-  A->>R: stale mutate với token 41
+  A->>R: ghi cũ với token 41
   R-->>A: từ chối token 41 < 42
 ```
 
@@ -267,7 +267,7 @@ Vì vậy, hãy đặt tên khóa phân tán theo **điều gì không được 
 
 Vùng tới hạn càng dài thì càng dễ gặp lỗi gia hạn lease, triển khai phiên bản mới, máy chủ bị tạm dừng hoặc sự cố mạng.
 
-Rule thực dụng:
+Nguyên tắc thực tế:
 
 - chỉ giành khóa khi thật sự sắp cần dùng;
 - mở khóa ngay khi hoàn tất phần việc cần bảo vệ;
