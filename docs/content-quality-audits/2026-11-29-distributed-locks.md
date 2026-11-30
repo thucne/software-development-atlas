@@ -8,7 +8,7 @@
 
 Read both complete lessons, including frontmatter; hypothetical Redis/GC-pause opening; rule of thumb and TL;DR; lease term box; process mutex versus distributed ownership; etcd, ZooKeeper and Hazelcast provider examples; lease expiry and stale execution; Redis release semantics; fencing-token model and sequence diagram; owner-aware unlock; consensus boundary; database row-lock alternatives; idempotency distinction; contention/watch behavior; lock granularity table; critical-section guidance; second hypothetical stale-worker scenario; self-check; review checklist; agent rule; internal links; and sources.
 
-The Vietnamese companion was reviewed section by section as a lesson rather than a literal translation. Explanatory prose, failure scenarios, diagrams, tables, self-checks, review criteria and agent rules were rewritten to use natural Vietnamese verbs and sentence structure; standard API/protocol terms remain only where they identify exact mechanisms.
+The Vietnamese companion was reviewed section by section as a lesson rather than a literal translation. Explanatory prose, failure scenarios, diagrams, tables, self-checks, review criteria and agent rules were rewritten to use natural Vietnamese verbs and sentence structure; standard API/protocol terms remain only where they identify exact mechanisms. The final pass translates the stale-holder heading, sequence-diagram labels, and practical-rule label instead of leaving English fragments in Vietnamese teaching text.
 
 ## Important claims checked against primary sources
 
