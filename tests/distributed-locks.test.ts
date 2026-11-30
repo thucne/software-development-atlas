@@ -86,6 +86,14 @@ describe('Distributed Locks lesson', () => {
     const en = readLesson(lessonPaths.en);
     const vi = readLesson(lessonPaths.vi);
 
+    expect(vi).toContain('## Token rào chắn giúp từ chối bên giữ khóa đã hết quyền');
+    expect(vi).toContain('participant R as Tài nguyên được bảo vệ');
+    expect(vi).toContain('ghi dữ liệu với token 42');
+    expect(vi).toContain('ghi cũ với token 41');
+    expect(vi).toContain('Nguyên tắc thực tế:');
+    expect(vi).not.toContain('Rule thực dụng:');
+    expect(vi).not.toContain('stale holder');
+
     expect(en).toContain('the CP Subsystem defaults to unsafe mode with weaker consistency guarantees');
     expect(vi).toContain('CP Subsystem mặc định chạy ở chế độ không an toàn (unsafe mode), với bảo đảm nhất quán yếu hơn');
     expect(en).toContain('That random value **is not** a monotonically increasing fencing token.');
