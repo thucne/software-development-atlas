@@ -200,7 +200,7 @@ flowchart TB
   C --> E["Tiếp tục phục vụ độc lập và chấp nhận bảo đảm nhất quán yếu hơn"]
 ```
 
-Các boundary quan trọng:
+Các ranh giới quan trọng:
 
 - khả năng chịu phân vùng không phải một tính năng hiệu năng có thể tùy ý tắt trên mạng thực;
 - CAP không nói rằng độ trễ không còn quan trọng khi mạng không bị phân vùng;
@@ -209,7 +209,7 @@ Các boundary quan trọng:
 
 Ngay cả khi mạng không bị phân vùng, hệ thống vẫn phải đánh đổi giữa độ trễ, chi phí phối hợp, độ mới của dữ liệu và thông lượng.
 
-## Chọn guarantee từ product invariant
+## Chọn mức nhất quán dựa trên điều kiện nghiệp vụ cần bảo vệ
 
 Đừng bắt đầu từ một tùy chọn trong cấu hình cơ sở dữ liệu. Hãy bắt đầu từ điều kiện nghiệp vụ mà người dùng cần được bảo đảm.
 
