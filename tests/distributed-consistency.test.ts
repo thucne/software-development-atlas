@@ -36,7 +36,7 @@ describe('Distributed Consistency lesson', () => {
       expect(source, relativePath).toContain('contentType: deep-dive');
       expect(source, relativePath).toContain('learningDepth: reason');
       expect(source, relativePath).toMatch(/concepts:\n  - distributed-consistency\n---/);
-      expect(source, relativePath).toContain('lastVerified: 2026-11-05');
+      expect(source, relativePath).toContain('lastVerified: 2026-11-29');
 
       const termBoxes = (source.match(/<TermBox/g) ?? []).length;
       expect(termBoxes, relativePath).toBeGreaterThanOrEqual(2);
@@ -54,7 +54,7 @@ describe('Distributed Consistency lesson', () => {
     for (const [relativePath, source] of [[lessonPaths.en, en], [lessonPaths.vi, vi]] as const) {
       expect(source, relativePath).toMatch(/consistency.*contract|observable.*contract|hợp đồng.*nhất quán|contract.*quan sát/i);
       expect(source, relativePath).toMatch(/stale read|staleness|đọc.*cũ|dữ liệu cũ|độ cũ/i);
-      expect(source, relativePath).toMatch(/eventual consistency|eventually consistent|nhất quán cuối cùng/i);
+      expect(source, relativePath).toMatch(/eventual consistency|eventually consistent|nhất quán hội tụ/i);
       expect(source, relativePath).toMatch(/linearizab|linearizable|tuyến tính/i);
       expect(source, relativePath).toMatch(/read[- ]your[- ]writes|read after write|đọc.*ghi|thấy.*thay đổi.*mình/i);
       expect(source, relativePath).toMatch(/monotonic read|monotonic reads|đọc đơn điệu|không.*quay lại.*phiên bản cũ/i);
@@ -74,6 +74,31 @@ describe('Distributed Consistency lesson', () => {
     expect(vi).toContain('**Cách khắc phục chuẩn:**');
   });
 
+  it('scopes DynamoDB and Cosmos DB consistency guarantees to their documented read surfaces and session boundaries', () => {
+    const en = readLesson(lessonPaths.en);
+    const vi = readLesson(lessonPaths.vi);
+
+    expect(vi).toContain('Các ranh giới quan trọng:');
+    expect(vi).toContain('## Chọn mức nhất quán dựa trên điều kiện nghiệp vụ cần bảo vệ');
+    expect(vi).not.toContain('Các boundary quan trọng');
+    expect(vi).not.toContain('product invariant');
+
+    expect(en).toContain('Strongly consistent reads are supported on tables and local secondary indexes (LSIs), but not on global secondary indexes (GSIs) or streams.');
+    expect(vi).toContain('DynamoDB chỉ hỗ trợ đọc mạnh trên bảng và chỉ mục phụ cục bộ (LSI); chỉ mục phụ toàn cục (GSI) và luồng dữ liệu chỉ hỗ trợ đọc nhất quán hội tụ.');
+    expect(en).toContain('MREC), the default');
+    expect(en).toContain('whichever limit is reached first');
+    expect(vi).toContain('tùy giới hạn nào đạt tới trước');
+    expect(en).toContain('MRSC synchronously replicates a write to another Region before acknowledging it');
+    expect(vi).toContain('MREC, mặc định');
+    expect(vi).toContain('MRSC sao chép đồng bộ sang một khu vực khác trước khi xác nhận lần ghi');
+    expect(en).toContain('Session tokens are partition-bound.');
+    expect(vi).toContain('Token phiên gắn với từng phân vùng logic.');
+    expect(en).toContain('forward the latest token for the relevant logical partition unchanged');
+    expect(en).toContain('A recreated SDK client starts with a fresh token cache');
+    expect(vi).toContain('SDK client được tạo lại cũng có bộ nhớ token mới');
+    expect(vi).toContain('chuyển tiếp nguyên vẹn token mới nhất của phân vùng liên quan');
+  });
+
   it('reconciles the rolling changelog in both locales', () => {
     expect(read('content/docs/start-here/changelog.mdx')).toContain(
       '[Distributed Consistency](/docs/distributed-systems/distributed-consistency)',
@@ -81,5 +106,7 @@ describe('Distributed Consistency lesson', () => {
     expect(read('content/docs/start-here/changelog.vi.mdx')).toContain(
       '[Tính nhất quán phân tán](/vi/docs/distributed-systems/distributed-consistency)',
     );
+    expect(read('content/docs/start-here/changelog.mdx')).toContain('November 29, 2026 — Distributed consistency and locking review');
+    expect(read('content/docs/start-here/changelog.vi.mdx')).toContain('Ngày 29 tháng 11 năm 2026 — Rà soát tính nhất quán và khóa phân tán');
   });
 });

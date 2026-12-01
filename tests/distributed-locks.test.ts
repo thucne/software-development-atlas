@@ -37,7 +37,7 @@ describe('Distributed Locks lesson', () => {
       expect(source, relativePath).toContain('contentType: deep-dive');
       expect(source, relativePath).toContain('learningDepth: reason');
       expect(source, relativePath).toMatch(/concepts:\n  - distributed-locks\n---/);
-      expect(source, relativePath).toContain('lastVerified: 2026-11-05');
+      expect(source, relativePath).toContain('lastVerified: 2026-11-29');
 
       const termBoxes = (source.match(/<TermBox/g) ?? []).length;
       expect(termBoxes, relativePath).toBeGreaterThanOrEqual(2);
@@ -68,7 +68,7 @@ describe('Distributed Locks lesson', () => {
       expect(source, relativePath).toMatch(/granularity|lock scope|phạm vi khóa|độ hạt/i);
       expect(source, relativePath).toMatch(/consensus|CP subsystem|đồng thuận/i);
       expect(source, relativePath).toMatch(/idempotency|idempotent|bất biến/i);
-      expect(source, relativePath).toMatch(/database lock|row lock|database transaction|khóa dòng|transaction database|khóa database/i);
+      expect(source, relativePath).toMatch(/database lock|row lock|database transaction|khóa hàng|khóa dòng|transaction database|khóa database/i);
       expect(source, relativePath).toMatch(/etcd/i);
       expect(source, relativePath).toMatch(/ZooKeeper/i);
       expect(source, relativePath).toMatch(/Hazelcast/i);
@@ -82,16 +82,40 @@ describe('Distributed Locks lesson', () => {
     expect(vi).toContain('**Cách khắc phục chuẩn:**');
   });
 
+  it('distinguishes owner tokens from fencing and scopes Hazelcast CP guarantees', () => {
+    const en = readLesson(lessonPaths.en);
+    const vi = readLesson(lessonPaths.vi);
+
+    expect(vi).toContain('## Token rào chắn giúp từ chối bên giữ khóa đã hết quyền');
+    expect(vi).toContain('participant R as Tài nguyên được bảo vệ');
+    expect(vi).toContain('ghi dữ liệu với token 42');
+    expect(vi).toContain('ghi cũ với token 41');
+    expect(vi).toContain('Nguyên tắc thực tế:');
+    expect(vi).not.toContain('Rule thực dụng:');
+    expect(vi).not.toContain('stale holder');
+
+    expect(en).toContain('the CP Subsystem defaults to unsafe mode with weaker consistency guarantees');
+    expect(vi).toContain('CP Subsystem mặc định chạy ở chế độ không an toàn (unsafe mode), với bảo đảm nhất quán yếu hơn');
+    expect(en).toContain('That random value **is not** a monotonically increasing fencing token.');
+    expect(vi).toContain('Giá trị ngẫu nhiên này **không phải** token rào chắn tăng đơn điệu.');
+    expect(en).toContain('not automatically a generic monotonically increasing fencing token');
+    expect(vi).toContain('không nên mặc định xem nó là token rào chắn tăng đơn điệu');
+    expect(en).toContain('The Redis recipe does not enforce stale-write rejection at an external resource');
+    expect(vi).toContain('Công thức Redis không tự buộc tài nguyên bên ngoài từ chối thao tác ghi của tiến trình cũ');
+  });
+
   it('records Distributed Locks in the September 17 changelog for both locales', () => {
     const en = read('content/docs/start-here/changelog.mdx');
     const vi = read('content/docs/start-here/changelog.vi.mdx');
 
     expect(en).toContain('September 17, 2026');
     expect(en).toContain('[Distributed Locks](/docs/distributed-systems/distributed-locks)');
-    expectVerifiedAtOrAfter(en, '2026-09-17');
+    expectVerifiedAtOrAfter(en, '2026-11-29');
 
     expect(vi).toContain('17 tháng 9, 2026');
     expect(vi).toContain('](/vi/docs/distributed-systems/distributed-locks)');
-    expectVerifiedAtOrAfter(vi, '2026-09-17');
+    expectVerifiedAtOrAfter(vi, '2026-11-29');
+    expect(en).toContain('November 29, 2026 — Distributed consistency and locking review');
+    expect(vi).toContain('Ngày 29 tháng 11 năm 2026 — Rà soát tính nhất quán và khóa phân tán');
   });
 });

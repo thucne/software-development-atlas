@@ -4,7 +4,7 @@ description: Reason about distributed locks as lease-backed ownership protocols 
 category: distributed-systems
 level: intermediate
 status: evolving
-lastVerified: 2026-11-05
+lastVerified: 2026-11-29
 reviewAfterDays: 180
 topics: [distributed-systems, distributed-locks, leases, fencing, coordination]
 prerequisites: [partial-failure, timeouts, distributed-replication, consensus]
@@ -68,7 +68,7 @@ This distinction matters whenever the critical section touches a database, objec
 
 A lock needs one place where ownership is decided. That place is typically a coordination system built on strong ordering or consensus.
 
-etcd exposes a lock service where successful acquisition returns a unique key tied to the caller's lease. Ownership lasts until the key is unlocked or the lease expires. ZooKeeper lock recipes use ephemeral sequential znodes and an ordered namespace so contenders can determine which participant currently owns the lock. Hazelcast's CP Subsystem provides a linearizable `FencedLock` backed by CP coordination.
+etcd exposes a lock service where successful acquisition returns a unique key tied to the caller's lease. The key can be used in etcd transactions to guard updates inside etcd; it is not automatically a generic monotonically increasing fencing token for an external database or object store. Ownership lasts until the key is unlocked or the lease expires. ZooKeeper lock recipes use ephemeral sequential znodes and an ordered namespace so contenders can determine which participant currently owns the lock. Hazelcast documents its `FencedLock` as linearizable, but the 5.7 documentation warns that the CP Subsystem defaults to unsafe mode with weaker consistency guarantees. Enable the CP Subsystem in member configuration before relying on its CP guarantees.
 
 The implementations differ, but the common shape is:
 
@@ -111,7 +111,7 @@ When that process resumes, it may still have code executing inside the old criti
 
 A timeout or TTL therefore answers "when may the coordinator grant ownership to someone else?" It does not physically cancel the previous process.
 
-**Redis lock caveat:** [Redis's distributed-lock documentation](https://redis.io/docs/latest/develop/use/patterns/distributed-locks/) uses random owner values for safe release, but a random owner value **is not** a monotonically increasing fencing token. Redis documents clock assumptions and recommends fencing for correctness-sensitive operations.
+**Redis lock caveat:** [Redis's distributed-lock documentation](https://redis.io/docs/latest/develop/use/patterns/distributed-locks/) uses a random owner value so a release script deletes only the caller's own lock, and it states timing and clock-drift assumptions for lock validity. That random value **is not** a monotonically increasing fencing token. The Redis recipe does not enforce stale-write rejection at an external resource; use a separately ordered token or a resource-side conditional version check when that protection is required.
 
 ## Fencing tokens make stale holders rejectable
 
@@ -161,7 +161,7 @@ The safe pattern is to associate acquisition with a unique ownership token or ow
 delete lock only if stored_owner_token == my_owner_token
 ```
 
-Some lock APIs encapsulate this rule by returning an opaque ownership key that must be presented to unlock. etcd's lock API returns a unique lock key and requires that key for `Unlock`.
+Some lock APIs encapsulate this rule by returning an opaque ownership key that must be presented to unlock. etcd's lock API returns a unique lock key and requires that key for `Unlock`; that key proves lock ownership to etcd, but should not be mistaken for a fencing epoch that an unrelated external resource automatically understands.
 
 The same principle applies to renewals: a holder should only extend the lease that still belongs to its ownership identity.
 
@@ -327,9 +327,10 @@ No. The lock object is only local memory and may represent stale ownership. The 
 
 ## Sources
 
-Primary sources checked on **2026-11-05**:
+Primary sources rechecked on **2026-11-29**:
 
 - [etcd — API reference: concurrency](https://etcd.io/docs/v3.7/dev-guide/api_concurrency_reference_v3/)
 - [etcd — How to create locks](https://etcd.io/docs/v3.7/tasks/developer/how-to-create-locks/)
 - [Apache ZooKeeper — Recipes and Solutions](https://zookeeper.apache.org/doc/r3.7.2/recipes.html)
-- [Hazelcast — FencedLock](https://docs.hazelcast.com/hazelcast/5.7/data-structures/fencedlock)
+- [Hazelcast — FencedLock and CP Subsystem mode](https://docs.hazelcast.com/hazelcast/5.7/data-structures/fencedlock)
+- [Redis — Distributed Locks, owner-value release and timing assumptions](https://redis.io/docs/latest/develop/use/patterns/distributed-locks/)
