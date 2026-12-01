@@ -54,7 +54,7 @@ describe('Consensus lesson', () => {
 
     for (const [relativePath, source] of [[lessonPaths.en, en], [lessonPaths.vi, vi]] as const) {
       expect(source, relativePath).toMatch(/consensus.*agree|agree.*history|đồng thuận.*thống nhất|thống nhất.*lịch sử/i);
-      expect(source, relativePath).toMatch(/replication.*not.*consensus|consensus.*not.*replication|replication.*không.*consensus|consensus.*không.*replication/i);
+      expect(source, relativePath).toMatch(/replication.*not.*consensus|consensus.*not.*replication|replication.*không.*consensus|consensus.*không.*replication|sao chép.*không.*đồng thuận|đồng thuận.*không.*sao chép/i);
       expect(source, relativePath).toMatch(/quorum|majority|đa số/i);
       expect(source, relativePath).toMatch(/intersection|overlap|giao nhau|chồng lấp/i);
       expect(source, relativePath).toMatch(/leader election|elect.*leader|bầu.*leader|bầu.*lãnh đạo/i);
