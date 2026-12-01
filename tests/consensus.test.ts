@@ -67,7 +67,7 @@ describe('Consensus lesson', () => {
       expect(source, relativePath).toMatch(/lose.*quorum|quorum.*lost|mất.*quorum|mất.*đa số/i);
       expect(source, relativePath).toMatch(/safety|liveness|an toàn|tiến triển/i);
       expect(source, relativePath).toMatch(/quorum-based consensus|consensus.*quorum|consensus.*đánh đổi liveness|quorum.*safety/i);
-      expect(source, relativePath).toMatch(/fixed membership|independent member failures|membership cố định|lỗi node độc lập/i);
+      expect(source, relativePath).toMatch(/fixed membership|independent member failures|membership cố định|tập thành viên cố định|lỗi node độc lập|các nút gặp lỗi độc lập/i);
       expect(source, relativePath).toMatch(/hypothetical|giả định/i);
       expect(source, relativePath).toMatch(/crash fault|crash failure|Byzantine|lỗi crash|lỗi dừng|Byzantine/i);
       expect(source, relativePath).toMatch(/odd.*member|3.*member|5.*member|số lẻ|3.*node|5.*node/i);
