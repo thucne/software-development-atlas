@@ -28,7 +28,7 @@ const pairs = [
   {
     slug: 'backend-engineering/authentication-and-authorization',
     en: ['BOLA', 'NIST', 'not universal mandates on all websites', 'JWT'],
-    vi: ['BOLA', 'NIST', 'không phải yêu cầu bắt buộc với mọi website', 'JWT'],
+    vi: ['BOLA', 'NIST', 'không phải quy định bắt buộc cho mọi website', 'JWT'],
   },
 ] as const;
 
