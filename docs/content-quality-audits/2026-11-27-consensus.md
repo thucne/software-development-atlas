@@ -40,3 +40,10 @@ Read both complete lessons: opening five-node partition example, TL;DR, quorum t
 - Actions run [#45936198582](https://github.com/thucne/software-development-atlas/actions/runs/45936198582) failed in the content/freshness test before inventory and downstream gates because the new EN regression assertion expected the literal `older-term entry`, while the article's precise sentence uses `an earlier-term entry`.
 - Corrected only the expected literal in `tests/content-quality-wave1-boundaries.test.ts` to match the source wording. The test still requires the lesson to explain that an entry from an earlier term may be replicated to a majority without thereby being safely declared committed. No test was removed, relaxed, or skipped.
 - The latest source content remains unchanged by this assertion-only correction. A fresh Actions run on the new exact PR head is required; run #45936198582 must not be treated as validation of that new head.
+
+
+## Source re-verification — 2026-12-01
+
+- Re-read both complete locale files and the current editorial policy. The five-member partition and former-leader fallback examples remain explicitly hypothetical; no live Raft/etcd cluster, partition injection, membership-change simulation, or recovery exercise was run.
+- Rechecked the official Raft extended paper for election restriction, leader completeness, log matching and the current-term commit rule. An earlier-term entry replicated to a majority is not thereby committed. Rechecked etcd v3.7 failure modes: uncommitted entries may be overwritten after leader failure, majority loss stops writes, and the minority side of a partition is unavailable. Recovery and performance docs confirm deliberate recovery after quorum loss and commit latency bounded by network RTT plus durable disk I/O.
+- Content remains pending exact-head Actions and merged-main Actions; no certification is claimed by this evidence update.
