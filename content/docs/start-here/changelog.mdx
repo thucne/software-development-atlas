@@ -44,6 +44,10 @@ The Atlas provides three built-in ways to discover new and recently revised cont
 - [Authentication & Authorization](/docs/backend-engineering/authentication-and-authorization): Clarified that tenant scope comes from a validated server principal, not client input; strengthened resource-level policy boundaries and added explicitly hypothetical cross-tenant negative-test fixtures in both languages. Rechecked NIST SP 800-63B-4 AAL2 and AAL3, including AAL3's non-exportable authentication-key requirement; refined the Vietnamese editorial pass. Full-pair certification remains pending.
 
 
+### November 27, 2026 — Consensus and Distributed Replication Wave 1 review
+- [Consensus](/docs/distributed-systems/consensus): Scope minority-side liveness trade-offs to quorum-based consensus, state majority-table assumptions, and polish the Vietnamese explanation of Raft voting, current-term commit and quorum safety.
+- [Distributed Replication](/docs/distributed-systems/distributed-replication): Clarify that an epoch/term fences stale writes only when downstream enforces it; recheck PostgreSQL acknowledgment semantics; refine Vietnamese wording for acknowledgment, failover and recovery.
+
 ### November 18, 2026 — Wave 1 full-pair content review
 - [Service Resilience](/docs/backend-engineering/service-resilience): Clarify optional-only fallback versus explicit critical-path failure, scope instance/fleet retry budgets, label invented timings in a hypothetical outage and anchor circuit/bulkhead guidance to primary sources; align EN/VI.
 - [Keycloak in Practice](/docs/backend-engineering/keycloak-in-practice): Verified keycloak-js does not auto-inject Bearer headers; applications call `updateToken()` and attach access tokens. Scoped silent SSO/session iframe behavior under third-party-cookie blocking, PKCE adapter defaults and BFF limits; aligned EN/VI guidance.
