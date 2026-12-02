@@ -37,7 +37,7 @@ describe('Distributed Replication lesson', () => {
       expect(source, relativePath).toContain('contentType: deep-dive');
       expect(source, relativePath).toContain('learningDepth: reason');
       expect(source, relativePath).toMatch(/concepts:\n  - distributed-replication\n---/);
-      expect(source, relativePath).toContain('lastVerified: 2026-11-27');
+      expect(source, relativePath).toContain('lastVerified: 2026-12-02');
 
       const termBoxes = (source.match(/<TermBox/g) ?? []).length;
       expect(termBoxes, relativePath).toBeGreaterThanOrEqual(2);
@@ -72,6 +72,11 @@ describe('Distributed Replication lesson', () => {
       expect(source, relativePath).toMatch(/consensus.*replication|replication.*consensus|đồng thuận.*sao chép|sao chép.*đồng thuận/i);
       expect(source, relativePath).toMatch(/database replication|database-specific|replication database|sao chép database|database.*sao chép/i);
     }
+
+    expect(en).toContain('multi-writer designs need explicit version and conflict rules');
+    expect(en).toContain('no independent WAL archive, backup, or other recoverable copy');
+    expect(vi).toContain('kiến trúc nhiều bên ghi phải có quy tắc phiên bản');
+    expect(vi).toContain('kho lưu trữ WAL độc lập');
 
     expect(en).toContain('**Impact:**');
     expect(en).toContain('**Root cause:**');
