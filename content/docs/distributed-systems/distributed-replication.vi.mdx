@@ -4,7 +4,7 @@ description: Hiểu cách sao chép phân tán duy trì các bản sao qua cơ c
 category: distributed-systems
 level: intermediate
 status: evolving
-lastVerified: 2026-11-27
+lastVerified: 2026-12-02
 reviewAfterDays: 180
 topics: [distributed-systems, replication, failover, consistency, fault-tolerance]
 prerequisites: [partial-failure, distributed-consistency, database-replication]
@@ -26,11 +26,11 @@ Sao chép duy trì nhiều bản sao của trạng thái. Để đánh giá mứ
 
 ## Tóm tắt
 
-- **Sao chép xác lập thẩm quyền và thứ tự cập nhật, không chỉ lưu trữ thô:** Giao thức sao chép phải định rõ nút nào có quyền quyết định từng cập nhật, xếp thứ tự các thao tác ghi vào một nhật ký sao chép duy nhất, và bảo đảm các bản sao áp dụng dữ liệu một cách tất định.
+- **Sao chép xác lập thẩm quyền và thứ tự cập nhật, không chỉ lưu trữ thô:** Mỗi kiến trúc phải xác định bên nào được quyền chấp nhận thao tác ghi và cách sắp thứ tự hoặc đối soát các thay đổi đồng thời. Với mô hình một leader, điều này thường cần nhật ký sao chép có thứ tự và cơ chế để follower áp dụng dữ liệu một cách nhất quán; kiến trúc nhiều bên ghi phải có quy tắc phiên bản và xử lý xung đột tường minh, thay vì mặc định tồn tại một thứ tự toàn cục.
 - **Thời điểm xác nhận quyết định mức cam kết:** Sao chép bất đồng bộ có thể trả ACK trước khi follower lưu dữ liệu bền vững, tạo ra khoảng thời gian có nguy cơ mất dữ liệu nếu bản sao nguồn không thể phục hồi. Với sao chép đồng bộ, hệ thống có thể chờ bản sao từ xa nhận dữ liệu, ghi vào hệ điều hành, flush xuống bộ nhớ lưu trữ bền vững hoặc áp dụng cập nhật — tùy giao thức và cấu hình. Nhãn `sync` **không tự bảo đảm remote fsync**.
 - **Độ trễ sao chép phân hóa theo từng chặng:** Một bản sao có thể chậm trễ ở khâu nhận gói tin qua mạng (đã nhận), lưu trữ xuống đĩa bền vững (đã lưu bền vững), nạp vào state machine (đã áp dụng), hoặc khâu sẵn sàng cho câu lệnh đọc quan sát (đã nhìn thấy).
 - **Chuyển đổi dự phòng cần bảo vệ quyền ghi:** Quá trình thăng cấp phải ngăn máy chủ chính cũ thay đổi trạng thái có thẩm quyền (bằng epoch, rào chắn tại tài nguyên hoặc thu hồi quyền ghi). Không phải kiến trúc nào cũng phát fencing token; chỉ đổi DNS hoặc định tuyến mạng không tạo ra bất biến an toàn.
-- **Cạm bẫy nghiêm trọng:** Không được cho rằng hệ số sao chép bằng 3 ($N=3$) đồng nghĩa với việc không thể mất dữ liệu. Nếu hệ thống chỉ xác nhận sau khi leader cục bộ lưu dữ liệu, nhưng leader hỏng vĩnh viễn trước khi cập nhật được sao chép sang follower, các lần ghi đã báo thành công cho client vẫn có thể bị mất.
+- **Cạm bẫy nghiêm trọng:** Không được cho rằng hệ số sao chép bằng 3 ($N=3$) đồng nghĩa với việc không thể mất dữ liệu. Nếu hệ thống chỉ xác nhận sau khi leader cục bộ lưu dữ liệu, nhưng leader hỏng vĩnh viễn trước khi cập nhật được sao chép sang follower, các lần ghi đã báo thành công cho client vẫn có thể bị mất **khi không có kho lưu trữ WAL độc lập, bản sao lưu hoặc bản phục hồi nào khác chứa những giao dịch đó**.
 
 ```mermaid
 flowchart LR
@@ -66,7 +66,7 @@ Ngay cả khi không dùng cơ sở dữ liệu SQL, các câu hỏi cốt lõi 
 
 ## Lịch sử cập nhật có thứ tự cần quy tắc xác định bên có quyền ghi
 
-Một kiến trúc phổ biến có một nút đang giữ quyền ghi, thường gọi là **leader**, cùng nhiều nút theo sau (follower). Leader xác định thứ tự các cập nhật được chấp nhận; các follower tái tạo lịch sử theo đúng thứ tự đó.
+Một kiến trúc phổ biến có một nút lãnh đạo (**leader**) giữ quyền ghi cùng nhiều nút theo sau (**follower**). Leader xác định thứ tự các cập nhật được chấp nhận; các follower tái tạo lịch sử theo đúng thứ tự đó.
 
 <TermBox term="Nhật ký sao chép">
 **Nhật ký sao chép** là bản ghi có thứ tự của các thay đổi trạng thái hoặc lệnh, cho phép những bản sao phát lại (replay) và tái tạo cùng một trạng thái logic.
@@ -74,20 +74,20 @@ Một kiến trúc phổ biến có một nút đang giữ quyền ghi, thườn
 Điều quan trọng là quan hệ thứ tự do giao thức xác lập. Dữ liệu có thể được lưu dưới dạng WAL của cơ sở dữ liệu, nhật ký lệnh được sao chép, luồng chỉ ghi nối tiếp (append-only) hoặc một định dạng riêng khác.
 </TermBox>
 
-Có thể suy luận luồng leader-based như sau:
+Có thể hình dung luồng xử lý trong mô hình một leader như sau:
 
 ```text
 yêu cầu cập nhật
   -> nút có quyền ghi kiểm tra và xếp thứ tự
   -> cập nhật đi vào nhật ký sao chép
-  -> các bản sao nhận cập nhật đã có thứ tự
+  -> các bản sao nhận cập nhật theo thứ tự đã xác lập
   -> các bản sao lưu bền vững và/hoặc áp dụng cập nhật
-  -> mỗi bản sao tiến vị trí sao chép của mình
+  -> mỗi bản sao cập nhật vị trí của mình trong nhật ký sao chép
 ```
 
 Vì thế “follower đã nhận byte” và “follower đã có thể phục vụ trạng thái mới” không nhất thiết là cùng một mốc.
 
-**Ví dụ PostgreSQL:** [Tài liệu về sao chép đồng bộ](https://www.postgresql.org/docs/current/warm-standby.html) phân biệt `remote_write` (máy chủ dự phòng đã ghi WAL vào hệ thống tệp, nhưng chưa chắc dữ liệu đã được xả xuống bộ nhớ lưu trữ bền vững), `on` (chờ WAL được flush tại máy chủ dự phòng đồng bộ đã cấu hình) và `remote_apply` (chờ phát lại để thay đổi có thể được truy vấn đọc nhìn thấy). Cần kiểm tra `synchronous_standby_names` và thiết lập của từng giao dịch, không suy diễn chỉ từ nhãn “đồng bộ”.
+**Ví dụ PostgreSQL 19:** [Tài liệu về sao chép đồng bộ](https://www.postgresql.org/docs/19/warm-standby.html) phân biệt `remote_write` (máy chủ dự phòng đã ghi WAL vào hệ thống tệp, nhưng chưa chắc dữ liệu đã được xả xuống bộ nhớ lưu trữ bền vững), `on` (chờ WAL được flush tại máy chủ dự phòng đồng bộ đã cấu hình) và `remote_apply` (chờ phát lại để thay đổi có thể được truy vấn đọc nhìn thấy). Cần kiểm tra `synchronous_standby_names` và thiết lập của từng giao dịch, không suy diễn chỉ từ nhãn “đồng bộ”.
 
 ## Thời điểm xác nhận quyết định cam kết của thao tác ghi
 
@@ -134,7 +134,7 @@ Một nút có vẻ “khỏe mạnh” vẫn có thể chứa dữ liệu quá 
 
 ## Bản sao phải khởi tạo trước khi có thể liên tục theo kịp
 
-Một nút mới thường không thể phát lại toàn bộ lịch sử không giới hạn kể từ đầu. Vì vậy, các hệ thống sao chép thường cài một ảnh chụp trạng thái (snapshot) hoặc bản dữ liệu nền, rồi phát lại phần nhật ký phát sinh sau đó.
+Một nút mới thường không thể phát lại toàn bộ lịch sử không giới hạn kể từ đầu. Vì vậy, các hệ thống sao chép thường cài một ảnh chụp trạng thái (snapshot) hoặc bản dữ liệu nền, rồi phát lại phần nhật ký phát sinh sau ảnh chụp đó.
 
 ```mermaid
 flowchart LR
@@ -146,7 +146,7 @@ flowchart LR
 
 Một bản sao vừa hoạt động trở lại cũng gặp vấn đề tương tự. Nếu nhật ký vẫn còn phần lịch sử mà nó bị thiếu, bản sao có thể đồng bộ bù từng phần. Nếu phần lịch sử cần thiết đã bị gom gọn hoặc xóa, bản sao có thể phải cài lại một snapshot mới.
 
-Bài báo Raft mô tả cách snapshot thay thế phần đầu nhật ký đã cam kết và được gửi tới follower tụt lại quá xa. PostgreSQL cũng giải thích quá trình bắt kịp của máy chủ dự phòng và trường hợp phải khởi tạo lại khi WAL cần thiết không còn được lưu giữ.
+Bài báo Raft mô tả cách ảnh chụp trạng thái thay thế phần đầu nhật ký đã cam kết và được cài đặt trên follower tụt lại quá xa. PostgreSQL 19 mô tả cách máy chủ dự phòng bắt kịp bằng WAL lưu trữ hoặc WAL truyền qua mạng; nếu không còn phần lịch sử cần thiết, quá trình phục hồi có thể cần một bản sao lưu nền mới hoặc quy trình đồng bộ lại phù hợp.
 
 Về vận hành, quá trình khởi tạo bản sao không miễn phí. Một snapshot lớn có thể tiêu tốn băng thông mạng, hoạt động đọc/ghi lưu trữ, CPU và tài nguyên của leader đúng lúc cả cụm đang gặp sự cố.
 
@@ -163,7 +163,7 @@ Rào chắn bảo vệ trước nút từng hợp lệ, sau đó bị cô lập,
 **Lưu ý về thực thi:** Epoch hoặc term tăng đơn điệu chưa tự tạo ra cơ chế rào chắn. Tầng lưu trữ hoặc tài nguyên trực tiếp thực hiện tác động phải từ chối các thế hệ quyền cũ. Một số kiến trúc còn cần biện pháp cô lập nằm ngoài giao thức, chẳng hạn ngắt nguồn điện hoặc khóa quyền truy cập lưu trữ. Hãy mô tả đúng cơ chế mà hệ thống thực sự áp dụng.
 
 
-Nếu không có rào chắn, bên ghi cũ có thể hoạt động trở lại sau khi chuyển đổi dự phòng và gây ra tình trạng **split-brain**: hai nút cùng chấp nhận các lần ghi, tạo nên hai lịch sử không thể đồng thời là lịch sử có thẩm quyền duy nhất.
+Nếu không có rào chắn, bên ghi cũ có thể hoạt động trở lại sau khi chuyển đổi dự phòng và gây ra tình trạng **chia đôi quyền điều khiển (split-brain)**: hai nút cùng chấp nhận các lần ghi, tạo nên hai lịch sử không thể đồng thời là lịch sử có thẩm quyền duy nhất.
 
 ```mermaid
 sequenceDiagram
@@ -183,7 +183,7 @@ sequenceDiagram
 
 Cơ chế cụ thể tùy từng hệ thống. Một nhóm đồng thuận có thể quyết định leader và thứ tự nhật ký đã cam kết. Bộ điều phối chuyển đổi dự phòng bên ngoài có thể dùng lease hoặc kho siêu dữ liệu được phối hợp chặt chẽ. Hạ tầng lưu trữ cũng có thể áp dụng rào chắn ở tầng thấp hơn. Nguyên tắc bất biến vẫn là: **nguồn thẩm quyền cũ không được tiếp tục ghi sau khi nguồn thẩm quyền mới đã được xác lập**.
 
-Tài liệu chuyển đổi dự phòng của PostgreSQL cảnh báo rằng khi khởi động lại, máy chủ chính cũ cần có cơ chế ngăn nó tiếp tục hoạt động như máy chủ chính sau khi máy chủ dự phòng đã được thăng cấp.
+[Tài liệu chuyển đổi dự phòng PostgreSQL 19](https://www.postgresql.org/docs/19/warm-standby-failover.html) cảnh báo rằng khi khởi động lại, máy chủ chính cũ cần có cơ chế ngăn nó tiếp tục hoạt động như máy chủ chính sau khi máy chủ dự phòng đã được thăng cấp.
 
 ## Kiến trúc nhiều bên ghi hoặc không có leader chuyển phần phức tạp sang khâu đối soát
 
@@ -191,18 +191,18 @@ Không phải topology sao chép nào cũng chọn một bên ghi đang hoạt �
 
 Thiết kế **nhiều leader (multi-leader)** có thể tiếp nhận thao tác ghi tại nhiều leader rồi đối soát xung đột sau. Thiết kế **không leader cố định (leaderless)** có thể gửi yêu cầu đọc và ghi trực tiếp tới nhiều bản sao mà không có một nguồn sắp thứ tự cố định.
 
-Các thiết kế này giảm phụ thuộc vào một vị trí ghi duy nhất, nhưng cập nhật đồng thời có thể không có một thứ tự tự nhiên duy nhất. Giao thức phải định nghĩa cách so sánh và hòa giải các version.
+Các thiết kế này giảm phụ thuộc vào một vị trí ghi duy nhất, nhưng cập nhật đồng thời có thể không có một thứ tự tự nhiên duy nhất. Giao thức phải định nghĩa cách so sánh và hòa giải các phiên bản.
 
-Dynamo là ví dụ kinh điển về kiến trúc không có leader cố định. Thiết kế này dùng thông tin phiên bản của đối tượng và cơ chế giải quyết xung đột có sự tham gia của ứng dụng để duy trì khả năng phục vụ trong một số tình huống lỗi. Hệ thống cũng dùng các cơ chế sửa chữa để đưa các bản sao dần hội tụ trở lại.
+Dynamo là ví dụ kinh điển về kho dữ liệu không có leader cố định (leaderless). Thiết kế này dùng thông tin phiên bản của đối tượng và cơ chế giải quyết xung đột có sự tham gia của ứng dụng để duy trì khả năng phục vụ trong một số tình huống lỗi. Hệ thống cũng dùng các cơ chế sửa chữa để đưa các bản sao dần hội tụ trở lại.
 
 Các cơ chế hòa giải hữu ích gồm:
 
 - siêu dữ liệu phiên bản giúp phát hiện các nhánh cập nhật đồng thời thay vì âm thầm ghi đè lẫn nhau;
-- cơ chế sửa khi đọc (read repair) cập nhật các bản sao cũ ngay trong quá trình trả kết quả đọc;
-- cơ chế đối chiếu định kỳ (anti-entropy) so sánh các vùng dữ liệu giữa những bản sao trong nền;
+- cơ chế sửa chữa khi đọc (read repair) cập nhật các bản sao cũ ngay trong quá trình trả kết quả đọc;
+- cơ chế đối chiếu chống phân kỳ (anti-entropy) so sánh các vùng dữ liệu giữa những bản sao trong nền;
 - quy tắc merge theo nghiệp vụ khi hệ thống không thể tự suy ra ý định đúng.
 
-Quorum có thể là một phần của giao thức sao chép không leader, nhưng **phép tính quorum không tự động trở thành đồng thuận** và cũng không chứng minh được rằng toàn hệ thống có một lịch sử duy nhất với tính tuyến tính hóa (linearizability).
+Quorum có thể là một phần của giao thức sao chép không có leader cố định, nhưng **phép tính quorum không tự động trở thành đồng thuận** và cũng không chứng minh được rằng toàn hệ thống có một lịch sử duy nhất với tính tuyến tính hóa (linearizability).
 
 ## Hệ số sao chép không tự bảo đảm khả năng chịu lỗi
 
@@ -210,11 +210,11 @@ Ba bản sao chạy trên ba tiến trình khác nhau vẫn có thể cùng nằ
 
 Ví dụ lỗi tương quan:
 
-- mọi bản sao cùng trên một physical host;
-- mọi bản sao cùng trong một availability zone;
-- mọi copy cùng chạy bản deploy lỗi;
-- mọi nút cùng mất một dependency dùng chung;
-- automation của operator xóa hoặc làm hỏng mọi bản sao.
+- mọi bản sao cùng nằm trên một máy chủ vật lý;
+- mọi bản sao cùng nằm trong một vùng sẵn sàng;
+- mọi bản sao cùng chạy một bản triển khai bị lỗi;
+- mọi nút cùng mất một dịch vụ phụ thuộc dùng chung;
+- công cụ tự động của người vận hành xóa hoặc làm hỏng mọi bản sao.
 
 Hãy bố trí bản sao theo loại sự cố mà yêu cầu sẵn sàng thực sự cần chịu được. Có thể phải phân tán bản sao qua nhiều ổ đĩa, máy chủ, vùng sẵn sàng hoặc khu vực địa lý; tuy nhiên, phạm vi phân tán càng rộng thì độ trễ mạng và độ phức tạp vận hành càng tăng.
 
@@ -224,7 +224,7 @@ Sao chép làm tăng khả năng còn ít nhất một bản sao hợp lệ. Tuy
 
 **Phân vùng dữ liệu (partitioning)** xác định mỗi nút chịu trách nhiệm cho phần dữ liệu nào. **Sao chép (replication)** xác định phần dữ liệu đó có bao nhiêu bản sao và các bản sao phối hợp với nhau ra sao.
 
-Một hệ thống sharded thường kết hợp cả hai:
+Một hệ thống phân mảnh dữ liệu (sharded) thường kết hợp cả hai:
 
 ```text
 shard A -> A1, A2, A3
@@ -281,30 +281,30 @@ Không. Hệ số sao chép chỉ mô tả số bản sao dự kiến duy trì, 
 
 ## Checklist review
 
-- [ ] **Quyền ghi:** Đã nói rõ nút hoặc quy tắc nào được phép xếp thứ tự write cho từng đơn vị dữ liệu được sao chép chưa?
-- [ ] **Xác nhận:** Client chỉ thấy success sau mốc tiến độ nào của replica?
-- [ ] **Độ trễ:** Người vận hành có phân biệt được độ trễ ở khâu nhận, lưu bền vững, áp dụng và hiển thị khi các giai đoạn này khác nhau không?
+- [ ] **Quyền ghi:** Đã nói rõ nút hoặc quy tắc nào được phép xếp thứ tự thao tác ghi cho từng đơn vị dữ liệu được sao chép chưa?
+- [ ] **Xác nhận:** Ứng dụng khách chỉ nhận kết quả thành công sau mốc tiến độ nào của bản sao?
+- [ ] **Độ trễ:** Người vận hành có phân biệt được độ trễ ở khâu nhận, lưu bền vững, áp dụng và khả năng quan sát khi các giai đoạn này khác nhau không?
 - [ ] **Khởi tạo:** Replica mới hoặc quá cũ có thể cài snapshot rồi replay phần lịch sử còn lại an toàn không?
 - [ ] **Failover:** Bằng chứng nào khiến một candidate đủ điều kiện được thăng cấp?
-- [ ] **Rào chắn:** Write từ epoch, term hoặc lease cũ bị từ chối bằng cách nào sau khi quyền thay đổi?
-- [ ] **Hòa giải:** Nếu cho phép nhiều writer, concurrent version được phát hiện và merge bằng quy tắc nào?
-- [ ] **Vị trí:** Replica có trải qua đúng fault domain mà yêu cầu availability thực sự quan tâm không?
-- [ ] **Phục hồi:** Hệ thống có phục hồi được logical corruption mà không dùng chính bản sao đã sao chép corruption làm recovery source không?
+- [ ] **Rào chắn:** Thao tác ghi mang epoch, term hoặc lease cũ bị từ chối bằng cách nào sau khi thẩm quyền thay đổi?
+- [ ] **Hòa giải:** Nếu cho phép nhiều bên ghi, các phiên bản cập nhật đồng thời được phát hiện và hợp nhất theo quy tắc nào?
+- [ ] **Vị trí:** Các bản sao có được bố trí qua đúng miền lỗi mà yêu cầu sẵn sàng thực sự quan tâm không?
+- [ ] **Phục hồi:** Hệ thống có khôi phục được lỗi logic mà không dùng chính bản sao đã nhân rộng lỗi đó làm nguồn phục hồi không?
 
 ## Quy tắc cho agent
 
 - [ ] **Xác định mô hình thẩm quyền trước:** Xác định bên ghi, leader, quy tắc quorum hoặc quy tắc giải quyết xung đột trước khi thay đổi mã nguồn sao chép.
-- [ ] **Gọi tên acknowledgment point:** Không gọi replication là “đồng bộ” nếu chưa nói rõ đang chờ tiến độ từ xa nào.
-- [ ] **Xem lag là input của correctness:** Route read chấp nhận stale và read nhạy cảm về correctness theo freshness requirement tường minh.
-- [ ] **Rào chắn authority cũ:** Promotion chưa hoàn tất nếu writer cũ vẫn có thể sửa authoritative state.
+- [ ] **Nêu rõ mốc xác nhận:** Không gọi sao chép là “đồng bộ” nếu chưa nói rõ đang chờ bản sao từ xa đạt đến mốc tiến độ nào.
+- [ ] **Coi độ trễ là yếu tố ảnh hưởng tính đúng đắn:** Định tuyến luồng đọc chấp nhận dữ liệu cũ và luồng đọc nhạy cảm về tính đúng đắn theo yêu cầu độ mới tường minh.
+- [ ] **Rào chắn thẩm quyền cũ:** Chuyển đổi dự phòng chưa hoàn tất nếu bên ghi cũ vẫn có thể sửa trạng thái có thẩm quyền.
 - [ ] **Phân biệt các khái niệm:** Giữ rõ sự khác nhau giữa phân vùng dữ liệu, sao chép, tính nhất quán, độ bền dữ liệu và đồng thuận trong phần giải thích cũng như kiểm thử.
-- [ ] **Kiểm thử đường phục hồi:** Kiểm tra quá trình khởi tạo bản sao, bắt kịp dữ liệu, chuyển đổi dự phòng, cho bên ghi cũ tham gia lại với quyền phù hợp và đối soát xung đột trong những kiến trúc có các hành vi này.
+- [ ] **Kiểm thử quy trình phục hồi:** Kiểm tra quá trình khởi tạo bản sao, bắt kịp dữ liệu, chuyển đổi dự phòng, đưa bên ghi cũ trở lại với quyền phù hợp và đối soát xung đột trong những kiến trúc có các hành vi này.
 
 ## Nguồn
 
-Các nguồn chính được kiểm tra lại ngày **2026-11-27**:
+Các nguồn chính được kiểm tra lại ngày **2026-12-02**:
 
 - [Ongaro & Ousterhout — In Search of an Understandable Consensus Algorithm](https://raft.github.io/raft.pdf)
 - [Amazon Science — Dynamo: Amazon's highly available key-value store](https://www.amazon.science/publications/dynamo-amazons-highly-available-key-value-store)
-- [PostgreSQL — Log-Shipping Standby Servers](https://www.postgresql.org/docs/current/warm-standby.html)
-- [PostgreSQL — Failover](https://www.postgresql.org/docs/current/warm-standby-failover.html)
+- [PostgreSQL 19 — Log-Shipping Standby Servers](https://www.postgresql.org/docs/19/warm-standby.html)
+- [PostgreSQL 19 — Failover](https://www.postgresql.org/docs/19/warm-standby-failover.html)
