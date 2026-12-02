@@ -36,6 +36,11 @@ The Atlas provides three built-in ways to discover new and recently revised cont
 
 ## Releases & Milestones
 
+### December 2, 2026 — Consensus and replication source re-verification
+- [Consensus](/docs/distributed-systems/consensus): Rechecked Raft safety and etcd v3.7 quorum/failure/performance behavior against primary documentation; clarified Vietnamese terminology and refreshed both locale verification dates.
+- [Distributed Replication](/docs/distributed-systems/distributed-replication): Scoped the ordered-log description to leader-based designs, made the no-independent-WAL/backup assumption explicit for permanent-loss examples, and pinned PostgreSQL 19 replication/failover references; refined Vietnamese terminology.
+
+
 ### November 29, 2026 — Distributed consistency and locking review
 - [Distributed Consistency](/docs/distributed-systems/distributed-consistency): Scoped DynamoDB strong reads to tables and LSIs, distinguished GSI/stream eventual reads and MREC/MRSC global-table modes, and documented Cosmos DB partition-bound session-token propagation; aligned EN/VI provider caveats.
 - [Distributed Locks](/docs/distributed-systems/distributed-locks): Corrected the Redis random-owner-token claim, documented Hazelcast 5.7 CP Subsystem unsafe-mode defaults and clarified that an etcd ownership key is not an external fencing epoch; aligned resource-side fencing guidance in EN/VI.
