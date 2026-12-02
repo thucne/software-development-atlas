@@ -4,7 +4,7 @@ description: Hiểu đồng thuận phân tán là bài toán chọn một lịc
 category: distributed-systems
 level: intermediate
 status: evolving
-lastVerified: 2026-11-27
+lastVerified: 2026-12-02
 reviewAfterDays: 180
 topics: [distributed-systems, consensus, quorum, raft, fault-tolerance]
 prerequisites: [partial-failure, distributed-consistency, distributed-replication]
@@ -22,13 +22,13 @@ concepts:
 
 Đồng thuận bảo toàn **lịch sử đã cam kết** trong mô hình lỗi dừng (crash) hoặc phân vùng mạng mà giao thức hỗ trợ; điều đó không có nghĩa mọi yêu cầu luôn được phục vụ hay hệ thống miễn nhiễm với lỗi triển khai.
 
-> 💡 **Quy tắc bỏ túi:** Các quorum đa số có thành viên chung là điều kiện cần, nhưng chưa đủ để chứng minh tính an toàn. Raft còn yêu cầu bầu chọn dựa trên nhật ký mới nhất, bảo đảm các nhật ký khớp nhau và chỉ cam kết trực tiếp mục thuộc nhiệm kỳ hiện tại; nhờ đó leader mới giữ được lịch sử đã cam kết.
+> 💡 **Quy tắc bỏ túi:** Các tập túc số đa số (majority quorum) có thành viên chung là điều kiện cần, nhưng chưa đủ để chứng minh tính an toàn. Raft còn yêu cầu bầu chọn dựa trên mức độ cập nhật của nhật ký, bảo đảm các nhật ký khớp nhau và chỉ cam kết trực tiếp mục thuộc nhiệm kỳ hiện tại; nhờ đó nút lãnh đạo mới (leader) giữ được lịch sử đã cam kết.
 
 ## Tóm tắt
 
 - **Đồng thuận là thống nhất về lịch sử đã cam kết, không chỉ là sao chép:** Gửi các mục nhật ký sang nút theo sau (follower) mới chỉ là sao chép dữ liệu. Giao thức đồng thuận buộc các nút thống nhất lịch sử nào có hiệu lực và xác lập ranh giới cam kết rõ ràng.
-- **Giao điểm quorum phải đi cùng các quy tắc an toàn của Raft:** Hai nhóm đa số có thành viên chung, nhưng chỉ đếm thành viên không chứng minh leader mới giữ đủ mọi mục đã cam kết. Cần thêm quy tắc bỏ phiếu dựa trên nhật ký, tính khớp nhật ký và điều kiện cam kết trong nhiệm kỳ hiện tại.
-- **Bầu chọn theo nhiệm kỳ:** Nút bị cô lập có thể vẫn nghĩ mình là leader, nhưng không thể cam kết thao tác ghi nếu không có quorum. Tính an toàn không đòi hỏi mọi nút phải đồng thời nhận biết cùng một leader.
+- **Giao điểm quorum phải đi cùng các quy tắc an toàn của Raft:** Hai tập túc số đa số có thành viên chung, nhưng chỉ đếm số nút không chứng minh nút lãnh đạo mới (leader) giữ đủ mọi mục đã cam kết. Raft còn yêu cầu quy tắc bỏ phiếu dựa trên mức độ cập nhật của nhật ký, tính khớp nhật ký và điều kiện cam kết trong nhiệm kỳ hiện tại.
+- **Bầu chọn theo nhiệm kỳ:** Nút bị cô lập vẫn có thể tự xem mình là leader, nhưng không thể cam kết thao tác ghi nếu không có quorum. Tính an toàn không đòi hỏi mọi nút phải đồng thời biết cùng một nút đang giữ quyền lãnh đạo.
 - **Đồng thuận dựa trên quorum có thể hy sinh khả năng tiến triển ở phía thiểu số để giữ an toàn:** Khi phân vùng mạng chia cụm 5 nút thành phía đa số (3 nút) và phía thiểu số (2 nút), phía đa số chỉ tiếp tục khi còn đáp ứng các điều kiện bầu chọn leader, an toàn nhật ký và quorum; phía thiểu số không thể cam kết lịch sử mới. Đây là hành vi của giao thức cụ thể, không phải chính sách sẵn sàng bắt buộc cho mọi dịch vụ phân tán.
 - **Rủi ro:** Coi một mục nhật ký vừa được ghi cục bộ nhưng chưa cam kết là quyết định nghiệp vụ bền vững. Mục chưa cam kết **có thể bị ghi đè** sau khi leader thay đổi; chỉ trả kết quả thành công khi đã đáp ứng điều kiện cam kết.
 
@@ -69,7 +69,7 @@ có leader -> leader vẫn còn authority
 
 ## Tính an toàn và khả năng tiến triển là hai mục tiêu khác nhau
 
-Hai từ giúp phân loại điều consensus system cố giữ:
+Hai khái niệm giúp phân loại những thuộc tính mà một hệ thống đồng thuận (consensus system) cần bảo toàn:
 
 - **Tính an toàn (safety):** không xảy ra điều sai. Hai nút hoạt động đúng không được cam kết hai quyết định mâu thuẫn tại cùng một vị trí.
 - **Khả năng tiến triển (liveness):** cuối cùng một đề xuất mới sẽ được cam kết, miễn là các giả định cần thiết để giao thức tiếp tục hoạt động được đáp ứng.
@@ -86,7 +86,7 @@ Raft gọi mốc này là term (nhiệm kỳ). Hệ thống khác có thể dùn
 
 ## Bầu chọn leader xác lập quyền điều phối hiện tại
 
-Các giao thức đồng thuận dựa trên leader thường chia thời gian thành những nhiệm kỳ logic. Trong Raft, một nút có thể trở thành ứng viên (candidate), yêu cầu các nút ngang hàng bỏ phiếu và chỉ trở thành leader sau khi giành đủ số phiếu của quorum bầu chọn.
+Các giao thức đồng thuận dựa trên nút lãnh đạo (leader) thường chia thời gian thành những nhiệm kỳ logic. Trong Raft, một nút có thể trở thành ứng viên (candidate), yêu cầu các nút ngang hàng bỏ phiếu và chỉ trở thành leader sau khi giành đủ số phiếu của quorum bầu chọn.
 
 ```mermaid
 sequenceDiagram
@@ -106,7 +106,7 @@ sequenceDiagram
 
 Một nút chỉ nhớ rằng mình *từng là leader* thì chưa đủ. Quyền điều phối của nó phụ thuộc vào nhiệm kỳ hiện tại và quy tắc quorum của giao thức.
 
-Bầu chọn leader chỉ là một phần của đồng thuận. Vấn đề an toàn khó hơn là xử lý lịch sử ra sao trước, trong và sau khi quyền lãnh đạo thay đổi.
+Bầu chọn nút lãnh đạo chỉ là một phần của đồng thuận. Vấn đề an toàn khó hơn là xử lý lịch sử ra sao trước, trong và sau khi quyền lãnh đạo thay đổi.
 
 ## Nhật ký sao chép phân biệt đề xuất với mục đã cam kết
 
@@ -114,24 +114,24 @@ Raft là thuật toán đồng thuận dùng để quản lý một **nhật ký
 
 **Commit boundary** là ranh giới quan trọng:
 
-1. client gửi proposal;
-2. leader append entry cục bộ;
-3. follower sao chép entry;
-4. protocol quan sát điều kiện quorum cần thiết;
+1. ứng dụng khách gửi đề xuất;
+2. leader ghi mục nhật ký cục bộ;
+3. các follower sao chép mục đó;
+4. giao thức kiểm tra điều kiện quorum cần thiết;
 5. mục nhật ký được cam kết theo quy tắc của giao thức;
 6. các bản sao áp dụng lần lượt những mục đã cam kết vào máy trạng thái theo đúng thứ tự.
 
 Một mục **chưa được cam kết (uncommitted)** có thể biến mất hoặc bị ghi đè sau khi quyền lãnh đạo thay đổi. Client và người vận hành không được đánh đồng việc “nhìn thấy mục đó trong nhật ký của một nút” với việc “cả cụm đã cam kết mục đó”.
 
-Tài liệu về tình huống lỗi của etcd minh họa rõ ranh giới này: sau khi leader gặp sự cố, các thao tác ghi đã gửi nhưng chưa cam kết có thể bị mất, trong khi các thao tác đã cam kết được quy tắc đồng thuận bảo toàn.
+[Tài liệu etcd v3.7 về các chế độ lỗi](https://etcd.io/docs/v3.7/op-guide/failures/) minh họa rõ ranh giới này: sau khi leader gặp sự cố, các thao tác ghi đã gửi nhưng chưa cam kết có thể bị mất, trong khi các thao tác đã cam kết được quy tắc đồng thuận bảo toàn.
 
 **Chỉ có giao điểm quorum vẫn chưa đủ để kết luận đã cam kết.** [Bài báo Raft](https://pdos.csail.mit.edu/6.824/papers/raft-extended.pdf) chỉ ra rằng một mục thuộc nhiệm kỳ trước có thể đã được sao chép tới đa số nút nhưng leader vẫn không thể tuyên bố mục đó đã cam kết chỉ dựa trên số lượng bản sao. Raft trực tiếp cam kết các mục thuộc **nhiệm kỳ hiện tại** khi đạt quorum; các mục cũ được cam kết gián tiếp thông qua tính khớp của nhật ký.
 
 ## Giao điểm quorum bảo đảm hai nhóm đa số luôn có thành viên chung
 
-Với majority quorum đơn giản, bất kỳ hai đa số hợp lệ nào cũng có ít nhất một member giao nhau.
+Với quorum đa số đơn giản, bất kỳ hai tập đa số hợp lệ nào cũng có ít nhất một thành viên chung.
 
-Với năm member:
+Với năm nút:
 
 ```text
 quorum A = {1, 2, 3}
@@ -143,7 +143,7 @@ Thành viên chung đó giúp giao thức mang thông tin an toàn từ quyết 
 
 Bảng này giả định tập thành viên cố định, quorum đa số đơn giản và lỗi giữa các nút độc lập. Lỗi tương quan hoặc thay đổi thành viên có thể làm kết quả vận hành khác đi. Các cụm có số nút lẻ thường được dùng vì thêm một nút để chuyển sang số chẵn thường làm tăng chi phí mà không tăng số lỗi nút đơn lẻ mà quorum đa số có thể chịu được:
 
-| Số member | Majority | Số member lỗi vĩnh viễn chịu được trước khi mất quorum |
+| Số nút | Số phiếu đa số | Số nút hỏng vĩnh viễn vẫn chịu được trước khi mất quorum |
 | ---: | ---: | ---: |
 | 3 | 2 | 1 |
 | 4 | 3 | 1 |
@@ -155,7 +155,7 @@ Bảng này giả định tập thành viên cố định, quorum đa số đơn
 
 ## Phân vùng mạng tạo ra phía đa số và phía thiểu số
 
-Xét consensus group 5 node bị phân vùng mạng thành hai nhóm 3 và 2.
+Xét một nhóm đồng thuận gồm 5 nút bị phân vùng mạng thành hai nhóm 3 và 2.
 
 ```mermaid
 flowchart LR
@@ -171,13 +171,13 @@ flowchart LR
   end
 
   Majority -- "phân vùng mạng" --- Minority
-  Majority --> P["Có thể elect / commit khi đủ điều kiện protocol"]
+  Majority --> P["Có thể bầu leader / cam kết khi giao thức đủ điều kiện"]
   Minority --> S["Không được commit lịch sử mới"]
 ```
 
 Phía thiểu số vẫn có thể đang chạy, ổ đĩa vẫn hoạt động và tiến trình vẫn vượt qua bước kiểm tra sức khỏe. Tuy nhiên, phía này không có đủ phiếu để thiết lập một lịch sử mới đã cam kết một cách an toàn.
 
-Nếu toàn bộ cụm mất quorum, các thao tác ghi cần đồng thuận phải dừng. Tài liệu etcd nêu rõ rằng khi mất đa số, cụm không thể nhận thao tác ghi mới cho đến khi khôi phục quorum hoặc chủ động phục hồi thảm họa bằng cách tạo cụm mới từ một điểm khôi phục đáng tin cậy.
+Nếu toàn bộ cụm mất quorum, các thao tác ghi cần đồng thuận phải dừng. Tài liệu etcd v3.7 nêu rõ rằng khi mất đa số, cụm không thể nhận thao tác ghi mới cho đến khi khôi phục quorum hoặc chủ động phục hồi thảm họa bằng cách tạo cụm mới từ một điểm khôi phục đáng tin cậy.
 
 Đó là lý do “ép node bị cô lập tiếp tục phục vụ write” thường là availability shortcut nguy hiểm, không phải một chỉnh sửa vận hành vô hại.
 
@@ -191,17 +191,17 @@ Một thành viên **Byzantine** có thể nói dối, đưa ra các thông tin 
 
 ## Đồng thuận phải trả giá bằng độ trễ truyền thông
 
-Agreement là coordination, và coordination đi qua máy khác.
+Sự thống nhất đòi hỏi phối hợp giữa nhiều máy; việc phối hợp này luôn phát sinh chi phí truyền thông.
 
 Tài liệu etcd hiện tại cho biết độ trễ cam kết của giao thức đồng thuận bị giới hạn bởi thời gian khứ hồi mạng (RTT) và thao tác ghi đĩa bền vững. Đặt quorum ở nhiều khu vực địa lý có thể tăng khả năng tách biệt miền lỗi, nhưng cũng làm tăng độ trễ mạng trên đường xác lập sự đồng thuận.
 
-Điều đó tạo tension thực tế:
+Điều đó tạo ra một đánh đổi thực tế:
 
 ```text
-phân bố rộng hơn theo failure domain
-  -> có thể sống tốt hơn trước local failure
-  -> thường tăng consensus latency
-  -> cần hiểu quorum placement nghiêm ngặt hơn
+bố trí rộng hơn qua nhiều miền lỗi
+  -> có thể chịu sự cố cục bộ tốt hơn
+  -> thường làm tăng độ trễ đồng thuận
+  -> cần cân nhắc kỹ cách bố trí các thành viên quorum
 ```
 
 Vì vậy, đồng thuận phù hợp nhất với những trạng thái thực sự cần một nguồn quyết định có thẩm quyền duy nhất, chẳng hạn danh sách thành viên cụm, quyền giữ vai trò leader, siêu dữ liệu, bản ghi điều phối, lệnh có thứ tự chặt chẽ của máy trạng thái và các trạng thái điều khiển tương tự.
@@ -210,27 +210,27 @@ Vì vậy, đồng thuận phù hợp nhất với những trạng thái thực 
 
 Một nhóm đồng thuận có thể quyết định rằng mục nhật ký 184 được ghi nhận đúng một lần trong lịch sử nội bộ. Điều đó không tự động bảo đảm email, khoản thu thanh toán, webhook hay thao tác ghi vào cơ sở dữ liệu bên ngoài cũng chỉ xảy ra đúng một lần.
 
-Ngay khi một lệnh đã cam kết kích hoạt tác động bên ngoài máy trạng thái đồng thuận, các khái niệm **ngữ nghĩa chuyển phát (Delivery Semantics)**, tính lũy đẳng, giao dịch và đối soát lại trở nên quan trọng.
+Ngay khi một lệnh đã cam kết kích hoạt tác động bên ngoài máy trạng thái đồng thuận, các khái niệm **ngữ nghĩa giao nhận (delivery semantics)**, tính lũy đẳng, giao dịch và đối soát lại trở nên quan trọng.
 
 Giữ các boundary này tách biệt:
 
-- consensus quyết định lịch sử authoritative trong scope của nó;
-- replication phân phối state đó;
-- consistency mô tả observer được phép nhìn thấy gì;
-- delivery semantics mô tả xử lý message lặp hoặc bỏ sót;
-- business correctness phụ thuộc vào cách effect đi qua các boundary đó.
+- đồng thuận quyết định lịch sử có thẩm quyền trong phạm vi của nó;
+- sao chép phân phối trạng thái đó;
+- tính nhất quán mô tả những gì bên quan sát được phép nhìn thấy;
+- ngữ nghĩa giao nhận mô tả việc xử lý thông điệp bị lặp hoặc bỏ sót;
+- tính đúng đắn nghiệp vụ phụ thuộc vào cách các tác động đi qua những ranh giới này.
 
 ## Kịch bản minh họa (giả định): leader cũ tự nhận quyền commit
 
 Một dịch vụ mặt phẳng điều khiển lưu cấu hình định tuyến trong nhóm đồng thuận gồm 5 thành viên. Sự cố mạng cô lập 2 thành viên, trong đó có leader cũ, khỏi 3 thành viên còn lại.
 
-Phía có 3 thành viên bầu được leader mới và tiếp tục cam kết các thay đổi cấu hình. Leader cũ bị cô lập vẫn có thể được một công cụ quản trị nội bộ truy cập; một cơ chế dự phòng tự chế để duy trì khả năng phục vụ cho phép công cụ đó ghi thẳng vào kho dữ liệu cục bộ của leader cũ mà không cần quorum.
+Phía có 3 thành viên bầu được leader mới và tiếp tục cam kết các thay đổi cấu hình. Leader cũ bị cô lập vẫn có thể được một công cụ quản trị nội bộ truy cập; một cơ chế dự phòng tự chế nhằm ưu tiên khả năng sẵn sàng cho phép công cụ đó ghi thẳng vào kho dữ liệu cục bộ của leader cũ mà không cần quorum.
 
-**Hậu quả:** các kỹ sư vận hành chứng kiến hai cấu hình định tuyến hoàn toàn xung đột nhau. Khi kết nối mạng thông suốt trở lại, các lệnh ghi cục bộ từ phía thiểu số vĩnh viễn không thể trở thành một phần của lịch sử đồng thuận đã chốt, dù các hệ thống downstream có thể đã lỡ thực thi các hành động dựa trên dữ liệu sai lệch đó.
+**Hậu quả:** các kỹ sư vận hành chứng kiến hai cấu hình định tuyến xung đột nhau. Khi kết nối mạng được khôi phục, các lệnh ghi cục bộ từ phía thiểu số không thể trở thành một phần của lịch sử đồng thuận đã cam kết; tuy vậy, các hệ thống phía sau có thể đã thực hiện hành động dựa trên những dữ liệu sai lệch đó.
 
-**Nguyên nhân cốt lõi:** Cơ chế dự phòng tự chế vẫn coi leader được biết đến gần nhất là có thẩm quyền sau khi nút đó mất quorum. Đội ngũ đã nhầm lẫn giữa việc tiến trình còn hoạt động và việc nút đó còn quyền tham gia đồng thuận, rồi tự ý vượt qua ranh giới cam kết.
+**Nguyên nhân cốt lõi:** Cơ chế dự phòng tự chế vẫn coi leader được biết đến gần nhất là có thẩm quyền sau khi nút đó mất quorum. Đội ngũ đã nhầm lẫn giữa việc tiến trình còn hoạt động và việc nút đó còn quyền tham gia đồng thuận, rồi tự ý bỏ qua ranh giới cam kết.
 
-**Cách khắc phục chuẩn:** Mọi thao tác ghi được cơ chế đồng thuận bảo vệ phải dựa trên thẩm quyền do quorum hiện tại xác lập. Phía thiểu số phải từ chối hoặc chặn thao tác ghi (fail closed), trạng thái mất quorum cần được thể hiện rõ trong vận hành, và tác động bên ngoài chỉ được kích hoạt từ dữ liệu đã cam kết chứ không phải từ quan sát cục bộ chưa cam kết. Nếu quorum mất vĩnh viễn, hãy thực hiện quy trình phục hồi thảm họa đã được định nghĩa thay vì tự tạo ra một lịch sử dữ liệu thứ hai.
+**Cách khắc phục chuẩn:** Mọi thao tác ghi được cơ chế đồng thuận bảo vệ phải dựa trên thẩm quyền do quorum hiện tại xác lập. Phía thiểu số phải từ chối thao tác ghi (fail closed), trạng thái mất quorum cần được thể hiện rõ trong vận hành, và chỉ kích hoạt tác động bên ngoài từ dữ liệu đã cam kết — không dùng trạng thái cục bộ chưa cam kết. Nếu quorum mất vĩnh viễn, hãy thực hiện quy trình phục hồi thảm họa đã được định nghĩa thay vì tự tạo ra một lịch sử dữ liệu thứ hai.
 
 ## Tự kiểm tra
 
