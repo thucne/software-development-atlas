@@ -4,7 +4,7 @@ description: Recognize consensus as the coordination problem of choosing one com
 category: distributed-systems
 level: intermediate
 status: evolving
-lastVerified: 2026-11-27
+lastVerified: 2026-12-02
 reviewAfterDays: 180
 topics: [distributed-systems, consensus, quorum, raft, fault-tolerance]
 prerequisites: [partial-failure, distributed-consistency, distributed-replication]
@@ -123,9 +123,9 @@ The **commit boundary** matters:
 
 An **uncommitted** entry may disappear or be overwritten after a leadership change. A client or operator must not equate “I saw it in a node's log” with “the cluster committed it.”
 
-Current etcd failure documentation illustrates this boundary: after leader failure, previously sent but uncommitted writes may be lost, while committed writes are preserved by the consensus rules.
+[etcd v3.7 failure documentation](https://etcd.io/docs/v3.7/op-guide/failures/) illustrates this boundary: after leader failure, previously sent but uncommitted writes may be lost, while committed writes are preserved by the consensus rules.
 
-**Quorum overlap is not a stand-alone commit certificate.** The [Raft paper](https://pdos.csail.mit.edu/6.824/papers/raft-extended.pdf) shows that an earlier-term entry may be replicated to a majority without being safely declared committed merely by counting replicas. Raft directly commits **current-term** entries by quorum; prior entries become committed indirectly through log matching.
+**Quorum overlap is not a stand-alone commit certificate.** The [Raft extended paper](https://raft.github.io/raft.pdf) shows that an earlier-term entry may be replicated to a majority without being safely declared committed merely by counting replicas. Raft directly commits **current-term** entries by quorum; prior entries become committed indirectly through log matching.
 
 ## Quorum intersection is why two majorities cannot be disjoint
 
@@ -177,7 +177,7 @@ flowchart LR
 
 The minority may still be alive, have disks, and serve process health checks. It simply lacks the votes required to establish a new committed history safely.
 
-If the entire cluster loses quorum, writes that require consensus must stop. etcd documents this directly: majority loss means the cluster cannot accept new writes until quorum is restored or disaster recovery deliberately forms a new cluster from a trusted recovery point.
+If the entire cluster loses quorum, writes that require consensus must stop. [etcd v3.7 failure documentation](https://etcd.io/docs/v3.7/op-guide/failures/) states this directly: majority loss means the cluster cannot accept new writes until quorum is restored or disaster recovery deliberately forms a new cluster from a trusted recovery point.
 
 This is why “force the isolated node to keep serving writes” is usually a dangerous availability shortcut rather than a harmless operational tweak.
 
@@ -193,7 +193,7 @@ Do not upgrade a guarantee by vocabulary. Saying “we use Raft” does not impl
 
 Agreement is coordination, and coordination crosses machines.
 
-Current etcd documentation describes consensus commit latency as constrained by network round-trip time and durable disk I/O. A wide-area quorum can improve failure-domain separation, but it also puts more network latency on the path that establishes agreement.
+[etcd v3.7 performance documentation](https://etcd.io/docs/v3.7/op-guide/performance/) describes consensus commit latency as constrained by network round-trip time and durable disk I/O. A wide-area quorum can improve failure-domain separation, but it also puts more network latency on the path that establishes agreement.
 
 That gives a practical design tension:
 
