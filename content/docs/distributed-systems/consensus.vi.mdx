@@ -125,7 +125,7 @@ Một mục **chưa được cam kết (uncommitted)** có thể biến mất ho
 
 [Tài liệu etcd v3.7 về các chế độ lỗi](https://etcd.io/docs/v3.7/op-guide/failures/) minh họa rõ ranh giới này: sau khi leader gặp sự cố, các thao tác ghi đã gửi nhưng chưa cam kết có thể bị mất, trong khi các thao tác đã cam kết được quy tắc đồng thuận bảo toàn.
 
-**Chỉ có giao điểm quorum vẫn chưa đủ để kết luận đã cam kết.** [Bài báo Raft](https://pdos.csail.mit.edu/6.824/papers/raft-extended.pdf) chỉ ra rằng một mục thuộc nhiệm kỳ trước có thể đã được sao chép tới đa số nút nhưng leader vẫn không thể tuyên bố mục đó đã cam kết chỉ dựa trên số lượng bản sao. Raft trực tiếp cam kết các mục thuộc **nhiệm kỳ hiện tại** khi đạt quorum; các mục cũ được cam kết gián tiếp thông qua tính khớp của nhật ký.
+**Chỉ có giao điểm quorum vẫn chưa đủ để kết luận đã cam kết.** [Bài báo Raft bản mở rộng](https://raft.github.io/raft.pdf) chỉ ra rằng một mục thuộc nhiệm kỳ trước có thể đã được sao chép tới đa số nút nhưng leader vẫn không thể tuyên bố mục đó đã cam kết chỉ dựa trên số lượng bản sao. Raft trực tiếp cam kết các mục thuộc **nhiệm kỳ hiện tại** khi đạt quorum; các mục cũ được cam kết gián tiếp thông qua tính khớp của nhật ký.
 
 ## Giao điểm quorum bảo đảm hai nhóm đa số luôn có thành viên chung
 
@@ -265,7 +265,7 @@ Không. Vai trò leader trước đây không thay thế yêu cầu quorum hiệ
 
 ## Nguồn tham khảo
 
-Các nguồn chính được kiểm chứng lại ngày **2026-11-27**:
+Các nguồn chính được kiểm chứng lại ngày **2026-12-02**:
 
 - [Ongaro & Ousterhout — In Search of an Understandable Consensus Algorithm](https://raft.github.io/raft.pdf)
 - [etcd v3.7 — Failure modes](https://etcd.io/docs/v3.7/op-guide/failures/)
