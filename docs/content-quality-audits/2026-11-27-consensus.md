@@ -2,7 +2,7 @@
 
 - Pair: `content/docs/distributed-systems/consensus.mdx` + `.vi.mdx`
 - Tracker: [#116](https://github.com/thucne/software-development-atlas/issues/116), [Wave 1 #119](https://github.com/thucne/software-development-atlas/issues/119)
-- Status: full content review and paired corrections submitted; **not certified until exact PR-head and merged-main CI pass**.
+- Status: full content review and paired corrections complete. Exact PR-head CI passed on `e10bc3cbf29a29e579c350aa99c8b296f0005ff0`; merged-main CI is still required before certification.
 
 ## Whole-pair review
 Read both complete lessons: opening five-node partition example, TL;DR, quorum term box, replication/consensus boundary, safety/liveness, term/epoch, leader-election sequence, proposed versus committed log, current-term commit caveat, quorum-intersection arithmetic and tolerance table, majority/minority partition diagram, crash-vs-Byzantine scope, latency, external effects, hypothetical stale-leader fallback, self-check, review checklist, agent rule, links and source notes. EN/VI preserve the same outcomes, conditions, failure cases and exercise answer.
@@ -47,3 +47,12 @@ Read both complete lessons: opening five-node partition example, TL;DR, quorum t
 - Re-read both complete locale files and the current editorial policy. The five-member partition and former-leader fallback examples remain explicitly hypothetical; no live Raft/etcd cluster, partition injection, membership-change simulation, or recovery exercise was run.
 - Rechecked the official Raft extended paper for election restriction, leader completeness, log matching and the current-term commit rule. An earlier-term entry replicated to a majority is not thereby committed. Rechecked etcd v3.7 failure modes: uncommitted entries may be overwritten after leader failure, majority loss stops writes, and the minority side of a partition is unavailable. Recovery and performance docs confirm deliberate recovery after quorum loss and commit latency bounded by network RTT plus durable disk I/O.
 - Content remains pending exact-head Actions and merged-main Actions; no certification is claimed by this evidence update.
+
+
+## Source re-verification — 2026-12-02
+
+- Re-read both complete EN/VI files and the current remediation/editorial rules after the final wording pass. The five-member partition and former-leader fallback remain explicitly hypothetical; the majority-tolerance table states its fixed-membership, simple-majority and independent-failure assumptions.
+- Rechecked the official [Raft extended paper](https://raft.github.io/raft.pdf): election restriction/leader completeness, log matching, and the rule that an earlier-term entry is not committed merely because it appears on a majority. Rechecked [etcd v3.7 failure modes](https://etcd.io/docs/v3.7/op-guide/failures/), [disaster recovery](https://etcd.io/docs/v3.7/op-guide/recovery/) and [performance](https://etcd.io/docs/v3.7/op-guide/performance/): leader changes can overwrite uncommitted entries, majority loss stops writes, recovery after quorum loss is deliberate snapshot/restore, and commit latency includes member RTT plus durable disk I/O.
+- Updated both lesson lastVerified values and source-review dates to 2026-12-02; the Vietnamese wording now distinguishes quorum sets, leader authority, coordination cost, and external business effects without changing the technical scope. Both rolling changelogs were updated.
+- Exact PR-head GitHub Actions [#46554196199](https://github.com/thucne/software-development-atlas/actions/runs/46554196199), job [#142324988111](https://github.com/thucne/software-development-atlas/actions/runs/46554196199/job/142324988111), passed on SHA `e10bc3cbf29a29e579c350aa99c8b296f0005ff0`: content/unit freshness, inventory, lint, typecheck, MDX build, Chromium installation and Playwright E2E all succeeded. The run checks out that exact commit.
+- No live Raft/etcd cluster, network partition injection, membership-change simulation or disaster-recovery exercise was run. The examples remain hypothetical. Merged-main CI is pending; therefore this pair is not certified yet. No unresolved P0 finding was identified within this pair during this review.
