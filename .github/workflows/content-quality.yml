@@ -3,7 +3,8 @@ name: Content quality gates
 on:
   pull_request:
   push:
-    branches: [main]
+    # Verify audit branch commits directly as well as the PR merge result.
+    branches: [main, 'audit/**']
 
 permissions:
   contents: read

@@ -4,7 +4,7 @@ description: Reason about distributed replication through authority, ordered upd
 category: distributed-systems
 level: intermediate
 status: evolving
-lastVerified: 2026-11-05
+lastVerified: 2026-12-02
 reviewAfterDays: 180
 topics: [distributed-systems, replication, failover, consistency, fault-tolerance]
 prerequisites: [partial-failure, distributed-consistency, database-replication]
@@ -26,11 +26,11 @@ Replication maintains copies. Safety depends on **the exact ACK boundary**, auth
 
 ## TL;DR
 
-- **Replication establishes authority and update order, not just raw storage:** A replication protocol must determine which node or rule is authoritative for each update, how mutations are sequenced in an ordered replication log, and how followers deterministically apply them.
+- **Replication establishes authority and update order, not just raw storage:** Every topology must define who may authoritatively accept updates and how concurrent changes are ordered or reconciled. In a leader-based design, that usually means an ordered replication log and deterministic follower application; multi-writer designs need explicit version and conflict rules rather than an assumed global order.
 - **The acknowledgment boundary defines durability:** Asynchronous replication may acknowledge before a follower durably stores a write, leaving a loss window if the authoritative copy is unrecoverable. Synchronous modes may await remote receipt, OS write, durable flush or apply; `sync` alone **does not imply remote fsync**.
 - **Replication lag is multi-stage:** Followers can lag across multiple distinct boundaries—network receipt (received), disk persistence (durable), state-machine execution (applied), or client query visibility (visible).
 - **Failover needs enforceable writer authority:** Promotion must stop the old writer from changing authoritative state (via epochs, resource-side fencing or revoked write access). Not all systems expose an explicit fencing-token primitive; changing DNS or client routing alone is insufficient.
-- **Fatal pitfall:** Assuming a replication factor of 3 ($N=3$) prevents data loss. If your acknowledgment boundary is satisfied locally on the primary and that node suffers unrecoverable hardware failure before streaming writes to standbys, all acknowledged transactions in that window are permanently lost.
+- **Fatal pitfall:** Assuming a replication factor of 3 ($N=3$) prevents data loss. If your acknowledgment boundary is satisfied locally on the primary and that node suffers unrecoverable hardware failure before streaming writes to standbys, acknowledged transactions in that window may be permanently lost **if no independent WAL archive, backup, or other recoverable copy contains them**.
 
 ```mermaid
 flowchart LR
@@ -87,7 +87,7 @@ client update
 
 This is why “the follower has the bytes” and “the follower can serve the new state” are not always the same milestone.
 
-**PostgreSQL example:** [Synchronous replication](https://www.postgresql.org/docs/current/warm-standby.html) distinguishes `remote_write` (standby filesystem write, not necessarily durable flush), `on` (configured synchronous-standby WAL flush), and `remote_apply` (replay/read visibility). Check `synchronous_standby_names` and transaction settings before claiming a durability contract.
+**PostgreSQL 19 example:** [Synchronous replication](https://www.postgresql.org/docs/19/warm-standby.html) distinguishes `remote_write` (standby filesystem write, not necessarily durable flush), `on` (configured synchronous-standby WAL flush), and `remote_apply` (replay/read visibility). Check `synchronous_standby_names` and transaction settings before claiming a durability contract.
 
 ## The acknowledgment boundary defines the write contract
 
@@ -146,7 +146,7 @@ flowchart LR
 
 A returning replica faces the same question. If the retained log still covers its missing range, it can catch up incrementally. If the required history has already been compacted or deleted, it may need a fresh snapshot.
 
-The Raft paper describes snapshots that replace older committed log prefixes and can be sent to followers that fall too far behind. PostgreSQL similarly documents catch-up behavior for standbys and the need to reinitialize a standby when required retained WAL is no longer available.
+The Raft paper describes snapshots that replace older committed log prefixes and can be installed by followers that fall too far behind. PostgreSQL 19 standby recovery can restore archived WAL or stream it from the primary; if the required WAL is unavailable from those sources, the standby may need a new base backup or an applicable rewind/recovery procedure.
 
 Operationally, bootstrap traffic is not free. A large snapshot can consume network, storage I/O, CPU, and leader bandwidth while the cluster is already degraded.
 
@@ -159,6 +159,9 @@ A **fencing token** is a monotonically increasing authority value—such as an e
 
 Fencing protects against a node that was previously valid, became isolated, and later resumes work after a newer authority has already taken over.
 </TermBox>
+
+**Enforcement caveat:** A monotonically increasing epoch/term is not fencing by itself. The downstream storage or side-effecting resource must reject stale generations; some topologies instead require out-of-band isolation (such as power or storage fencing). State which mechanism is actually enforced.
+
 
 Without fencing, an old writer can return after failover and create **split-brain** behavior: two nodes accept writes that cannot both belong to one authoritative history.
 
@@ -180,7 +183,7 @@ sequenceDiagram
 
 The exact mechanism varies by system. A consensus group may decide leadership and committed log order. An external failover controller may use leases or a strongly coordinated metadata store. A storage device may be fenced at the infrastructure layer. The invariant is the same: **the previous authority must not continue writing after a newer authority exists**.
 
-PostgreSQL's failover documentation explicitly warns that a restarted old primary needs a mechanism to prevent it from acting as primary after a standby has been promoted.
+[PostgreSQL 19 failover documentation](https://www.postgresql.org/docs/19/warm-standby-failover.html) explicitly warns that a restarted old primary needs a mechanism to prevent it from acting as primary after a standby has been promoted.
 
 ## Multi-writer and leaderless designs move complexity into reconciliation
 
@@ -299,9 +302,9 @@ No. Replication factor describes intended copy count, not the acknowledgment bou
 
 ## Sources
 
-Primary sources checked on **2026-11-05**:
+Primary sources rechecked on **2026-12-02**:
 
 - [Ongaro & Ousterhout — In Search of an Understandable Consensus Algorithm](https://raft.github.io/raft.pdf)
 - [Amazon Science — Dynamo: Amazon's highly available key-value store](https://www.amazon.science/publications/dynamo-amazons-highly-available-key-value-store)
-- [PostgreSQL — Log-Shipping Standby Servers](https://www.postgresql.org/docs/current/warm-standby.html)
-- [PostgreSQL — Failover](https://www.postgresql.org/docs/current/warm-standby-failover.html)
+- [PostgreSQL 19 — Log-Shipping Standby Servers](https://www.postgresql.org/docs/19/warm-standby.html)
+- [PostgreSQL 19 — Failover](https://www.postgresql.org/docs/19/warm-standby-failover.html)

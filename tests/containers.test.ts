@@ -113,7 +113,7 @@ describe('Containers lesson', () => {
     expect(vi).toContain('](/vi/docs/cloud-infrastructure/containers)');
     expectVerifiedAtOrAfter(vi, '2026-09-18');
 
-    expect(read('lib/site-metadata.ts')).toContain("atlasLastUpdated = '2026-11-29'");
-    expect(read('tests/e2e/docs-shell.spec.ts')).toContain('Atlas last updated Nov 29, 2026');
+    expect(read('lib/site-metadata.ts')).toContain("atlasLastUpdated = '2026-12-02'");
+    expect(read('tests/e2e/docs-shell.spec.ts')).toContain('Atlas last updated Dec 2, 2026');
   });
 });

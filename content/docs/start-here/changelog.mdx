@@ -4,7 +4,7 @@ description: Track new lessons, deep dives, architectural walkthroughs, and visu
 category: start-here
 level: beginner
 status: evergreen
-lastVerified: 2026-11-29
+lastVerified: 2026-12-02
 reviewAfterDays: 365
 topics:
   - atlas
@@ -36,6 +36,11 @@ The Atlas provides three built-in ways to discover new and recently revised cont
 
 ## Releases & Milestones
 
+### December 2, 2026 — Consensus and replication source re-verification
+- [Consensus](/docs/distributed-systems/consensus): Rechecked Raft safety and etcd v3.7 quorum/failure/performance behavior against primary documentation; clarified Vietnamese terminology and refreshed both locale verification dates.
+- [Distributed Replication](/docs/distributed-systems/distributed-replication): Scoped the ordered-log description to leader-based designs, made the no-independent-WAL/backup assumption explicit for permanent-loss examples, and pinned PostgreSQL 19 replication/failover references; refined Vietnamese terminology.
+
+
 ### November 29, 2026 — Distributed consistency and locking review
 - [Distributed Consistency](/docs/distributed-systems/distributed-consistency): Scoped DynamoDB strong reads to tables and LSIs, distinguished GSI/stream eventual reads and MREC/MRSC global-table modes, and documented Cosmos DB partition-bound session-token propagation; aligned EN/VI provider caveats.
 - [Distributed Locks](/docs/distributed-systems/distributed-locks): Corrected the Redis random-owner-token claim, documented Hazelcast 5.7 CP Subsystem unsafe-mode defaults and clarified that an etcd ownership key is not an external fencing epoch; aligned resource-side fencing guidance in EN/VI.
@@ -43,6 +48,10 @@ The Atlas provides three built-in ways to discover new and recently revised cont
 ### November 27, 2026 — Authentication and authorization boundary review
 - [Authentication & Authorization](/docs/backend-engineering/authentication-and-authorization): Clarified that tenant scope comes from a validated server principal, not client input; strengthened resource-level policy boundaries and added explicitly hypothetical cross-tenant negative-test fixtures in both languages. Rechecked NIST SP 800-63B-4 AAL2 and AAL3, including AAL3's non-exportable authentication-key requirement; refined the Vietnamese editorial pass. Full-pair certification remains pending.
 
+
+### November 27, 2026 — Consensus and Distributed Replication Wave 1 review
+- [Consensus](/docs/distributed-systems/consensus): Scope minority-side liveness trade-offs to quorum-based consensus, state majority-table assumptions, and polish the Vietnamese explanation of Raft voting, current-term commit and quorum safety.
+- [Distributed Replication](/docs/distributed-systems/distributed-replication): Clarify that an epoch/term fences stale writes only when downstream enforces it; recheck PostgreSQL acknowledgment semantics; refine Vietnamese wording for acknowledgment, failover and recovery.
 
 ### November 18, 2026 — Wave 1 full-pair content review
 - [Service Resilience](/docs/backend-engineering/service-resilience): Clarify optional-only fallback versus explicit critical-path failure, scope instance/fleet retry budgets, label invented timings in a hypothetical outage and anchor circuit/bulkhead guidance to primary sources; align EN/VI.
