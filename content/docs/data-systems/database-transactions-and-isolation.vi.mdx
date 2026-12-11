@@ -4,7 +4,7 @@ description: Học cách ranh giới transaction, snapshot, isolation level, loc
 category: data-systems
 level: intermediate
 status: evolving
-lastVerified: 2026-11-05
+lastVerified: 2026-12-11
 reviewAfterDays: 180
 topics:
   - databases
@@ -38,7 +38,7 @@ concepts:
 
 Transaction bảo vệ tính nguyên tử của thay đổi dữ liệu trong database, nhưng các quyết định đồng thời cần thêm cơ chế bảo vệ invariant: isolation phù hợp, constraint hoặc khóa trên tài nguyên đại diện cho quyết định chung.
 
-> 💡 **Quy tắc bỏ túi:** Một transaction mang tính nguyên tử (atomic) chỉ đảm bảo các thao tác ghi cùng thành công hoặc cùng thất bại—chứ không bảo đảm các quyết định đồng thời là an toàn. Nếu ràng buộc bất biến (invariant) trải dài trên nhiều hàng, bạn bắt buộc phải dùng khóa tường minh (`SELECT ... FOR UPDATE`), database constraint, hoặc mức cô lập `Serializable` đi kèm vòng lặp retry khi gặp mã lỗi `40001`.
+> 💡 **Quy tắc bỏ túi:** Một transaction nguyên tử (atomic) chỉ bảo đảm các thao tác ghi cùng commit hoặc cùng rollback—không bảo đảm mọi quyết định đồng thời đều đúng. Hãy bảo vệ invariant trải dài trên nhiều hàng bằng cơ chế phù hợp với invariant đó, chẳng hạn database constraint thích hợp, khóa tường minh (`SELECT ... FOR UPDATE`) hoặc mức cô lập `Serializable`. Với PostgreSQL, ứng dụng dùng cả `Repeatable Read` lẫn `Serializable` phải sẵn sàng hủy và chạy lại toàn bộ transaction khi gặp lỗi serialization (`40001`).
 
 ## Tóm tắt
 

@@ -4,7 +4,7 @@ description: Learn how transaction boundaries, snapshots, isolation levels, lock
 category: data-systems
 level: intermediate
 status: evolving
-lastVerified: 2026-11-05
+lastVerified: 2026-12-11
 reviewAfterDays: 180
 topics:
   - databases
@@ -38,7 +38,7 @@ concepts:
 
 Database transactions provide local atomicity; concurrent business decisions also need a protected invariant through suitable isolation, constraints or deliberate locking of the resource representing that decision.
 
-> 💡 **Rule of thumb:** An atomic transaction only guarantees that writes commit or rollback together—not that concurrent decisions are correct. Invariants spanning multiple rows require explicit locking (`SELECT ... FOR UPDATE`), database constraints, or `Serializable` isolation backed by an application-level retry loop on SQLSTATE `40001`.
+> 💡 **Rule of thumb:** An atomic transaction only guarantees that writes commit or roll back together—not that concurrent decisions are correct. Protect cross-row invariants with a mechanism that matches the invariant, such as an appropriate database constraint, explicit locking (`SELECT ... FOR UPDATE`), or `Serializable` isolation. In PostgreSQL, both `Repeatable Read` and `Serializable` applications must be prepared to abort and retry the entire transaction when a serialization failure occurs (`40001`).
 
 ## TL;DR
 
