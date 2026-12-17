@@ -21,15 +21,35 @@ const pairs = [
   },
 ] as const;
 
+function readLesson(file: string, locale: 'en' | 'vi') {
+  const suffix = locale === 'vi' ? '.vi' : '';
+  const filename = `content/docs/data-systems/${file}${suffix}.mdx`;
+  return { filename, source: readFileSync(path.join(root, filename), 'utf8') };
+}
+
+function readLastVerified(source: string, filename: string) {
+  const match = source.match(/^lastVerified: (\\d{4}-\\d{2}-\\d{2})$/m);
+  expect(match, filename + ': lastVerified must be an ISO date').not.toBeNull();
+  const value = match?.[1] ?? '';
+  expect(Number.isNaN(Date.parse(value)), filename + ': lastVerified must be a valid date').toBe(false);
+  return value;
+}
+
 describe('PostgreSQL EN/VI content-quality regression', () => {
   for (const pair of pairs) {
-    it('retains the scoped database contract in ' + pair.file, () => {
-      for (const locale of ['en', 'vi'] as const) {
-        const filename = 'content/docs/data-systems/' + pair.file + (locale === 'vi' ? '.vi' : '') + '.mdx';
-        const source = readFileSync(path.join(root, filename), 'utf8');
-        expect(source, filename).toContain('lastVerified: 2026-11-05');
+    it('retains the scoped database contract and paired verification date in ' + pair.file, () => {
+      const en = readLesson(pair.file, 'en');
+      const vi = readLesson(pair.file, 'vi');
+      const enDate = readLastVerified(en.source, en.filename);
+      const viDate = readLastVerified(vi.source, vi.filename);
+
+      // The two language variants must be verified together, without pinning
+      // the test to a historical date that becomes stale after a real review.
+      expect(viDate, pair.file + ': EN/VI lastVerified parity').toBe(enDate);
+
+      for (const [locale, lesson] of [['en', en], ['vi', vi]] as const) {
         for (const phrase of pair[locale]) {
-          expect(source, filename + ': ' + phrase).toContain(phrase);
+          expect(lesson.source, lesson.filename + ': ' + phrase).toContain(phrase);
         }
       }
     });
