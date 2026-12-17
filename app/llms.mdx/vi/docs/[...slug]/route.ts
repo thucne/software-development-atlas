@@ -1,15 +1,18 @@
 import { getLLMText } from '@/lib/get-llm-text';
+import { fromMarkdownParams, toMarkdownParams } from '@/lib/markdown-export';
 import { source } from '@/lib/source';
 import { notFound } from 'next/navigation';
 
 export const revalidate = false;
+export const dynamicParams = false;
 
 export async function GET(
   _request: Request,
-  context: { params: Promise<{ slug?: string[] }> },
+  context: { params: Promise<{ slug: string[] }> },
 ) {
   const { slug } = await context.params;
-  const page = source.getPage(slug, 'vi');
+  const pageSlugs = fromMarkdownParams(slug);
+  const page = pageSlugs ? source.getPage(pageSlugs, 'vi') : undefined;
   if (!page) notFound();
 
   return new Response(await getLLMText(page), {
@@ -20,7 +23,5 @@ export async function GET(
 }
 
 export function generateStaticParams() {
-  return source.getPages('vi').map((page) => ({
-    slug: page.slugs,
-  }));
+  return source.getPages('vi').map((page) => toMarkdownParams(page.slugs));
 }

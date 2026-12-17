@@ -53,9 +53,10 @@ function StaticTeachingIllustration({
   const title = localized(definition.title, locale);
   const caption = localized(definition.caption, locale);
   const labelId = `atlas-illustration-${id}`;
-  // `next/image` does not apply `basePath` for unoptimized local SVGs.
-  const unoptimized = definition.asset.endsWith('.svg');
-  const src = unoptimized ? withBasePath(definition.asset) : definition.asset;
+  // Static export sets `images.unoptimized`, and `next/image` does not apply `basePath`
+  // to unoptimized local images, so prefix every asset.
+  const unoptimized = true;
+  const src = withBasePath(definition.asset);
 
   return (
     <figure

@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og';
 
-export const runtime = 'edge';
+// Rendered once at build time (static export).
+export const revalidate = false;
 
 const cards = [
   { label: 'Fundamentals', note: 'Build strong foundations', x: 650, y: 135 },
