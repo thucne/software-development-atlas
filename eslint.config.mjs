@@ -7,6 +7,8 @@ export default defineConfig([
   ...nextTs,
   globalIgnores([
     '.next/**',
+    'out/**',
+    'dist/**',
     '.source/**',
     'node_modules/**',
     'playwright-report/**',

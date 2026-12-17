@@ -2,7 +2,7 @@
 
 import { withBasePath } from '@/lib/base-path';
 import { useDocsSearch } from 'fumadocs-core/search/client';
-import { fetchClient } from 'fumadocs-core/search/client/fetch';
+import { staticClient } from 'fumadocs-core/search/client/orama-static';
 import {
   SearchDialog,
   SearchDialogClose,
@@ -118,8 +118,12 @@ export default function AtlasSearchDialog(props: SharedProps) {
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const baseClient = useMemo(
-    () => fetchClient({ api: withBasePath('/api/search') }),
-    [],
+    () =>
+      staticClient({
+        from: withBasePath('/api/search'),
+        locale: isVi ? 'vi' : 'en',
+      }),
+    [isVi],
   );
 
   const optimizedClient = useMemo(
@@ -148,7 +152,7 @@ export default function AtlasSearchDialog(props: SharedProps) {
     };
   }, []);
 
-  // Detect slow loading (e.g. serverless cold start > 1.5s)
+  // Detect slow loading (e.g. first download of the search index > 1.5s)
   useEffect(() => {
     if (!query.isLoading || !props.open) {
       return;
@@ -321,8 +325,8 @@ export default function AtlasSearchDialog(props: SharedProps) {
             </p>
             <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-fd-muted-foreground">
               {isVi
-                ? 'Lần tìm kiếm đầu tiên (Serverless Cold Start) có thể mất vài giây để nạp chỉ mục vào bộ nhớ. Vui lòng đợi trong giây lát!'
-                : 'The initial request (Serverless Cold Start) may take a few seconds to load the index into memory. Please hold on!'}
+                ? 'Lần tìm kiếm đầu tiên cần tải chỉ mục tìm kiếm về trình duyệt, có thể mất vài giây. Vui lòng đợi trong giây lát!'
+                : 'The first search downloads the search index to your browser, which may take a few seconds. Please hold on!'}
             </p>
           </div>
         ) : (

@@ -9,6 +9,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:cloudflare": "next build && node scripts/build-cloudflare.mjs",
+    "deploy:cloudflare": "pnpm build:cloudflare && cd dist && npx wrangler pages deploy . --project-name software-development-atlas --branch main",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
