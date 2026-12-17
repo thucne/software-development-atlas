@@ -4,7 +4,7 @@ description: Reason about database replication through WAL shipping, asynchronou
 category: data-systems
 level: intermediate
 status: evolving
-lastVerified: 2026-11-05
+lastVerified: 2026-12-11
 reviewAfterDays: 180
 topics:
   - databases
@@ -36,7 +36,7 @@ concepts:
 
 PostgreSQL replication moves WAL through distinct stages: **primary commit, standby receipt, durable flush, replay and read visibility**. Correctness depends on the chosen acknowledgment mode, topology, WAL retention and enforced writer authority during failover.
 
-> 💡 **Rule of thumb:** An asynchronous read replica is not an instant clone—it is an eventually consistent stream lagging behind primary WAL. Never route immediate read-after-write flows or security-critical authorization checks to replicas without causal tokens or primary routing, and never trigger failover without automated split-brain fencing (STONITH) to prevent two primaries from accepting conflicting writes.
+> 💡 **Rule of thumb:** An asynchronous read replica is not an instant clone—it is an eventually consistent stream lagging behind primary WAL. Route immediate read-after-write flows and security-critical authorization checks to the primary unless the application has a valid causal-read mechanism. Before promoting a standby, ensure the former primary cannot continue accepting writes; PostgreSQL describes this as a mechanism sometimes called STONITH. The required outcome is one writable primary, not one particular fencing product or command.
 
 ## TL;DR
 

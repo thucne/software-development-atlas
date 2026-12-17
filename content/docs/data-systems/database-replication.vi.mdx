@@ -4,7 +4,7 @@ description: Suy luận về database replication qua WAL shipping, contract com
 category: data-systems
 level: intermediate
 status: evolving
-lastVerified: 2026-11-05
+lastVerified: 2026-12-11
 reviewAfterDays: 180
 topics:
   - databases
@@ -36,7 +36,7 @@ concepts:
 
 Trong PostgreSQL, replication là quá trình đưa WAL tới standby, lưu và replay. Các mốc **primary commit, standby receipt, durable flush, replay và visibility** khác nhau. Khi đặt yêu cầu tính đúng đắn, cần xác định mô hình ACK, topology, retention WAL và quyền ghi sau failover.
 
-> 💡 **Quy tắc bỏ túi:** Read replica bất đồng bộ không phải là bản sao tức thời—nó là một luồng dữ liệu nhất quán sau cùng (eventual consistency) luôn có độ trễ (replica lag) so với WAL của primary. Tuyệt đối không điều hướng luồng đọc ngay sau khi ghi (read-after-write) hoặc kiểm tra phân quyền nhạy cảm sang replica mà không có token nhân quả hoặc route thẳng về primary; và tuyệt đối không bao giờ kích hoạt failover mà thiếu cơ chế cô lập triệt để (fencing / STONITH) nhằm triệt tiêu thảm họa split-brain.
+> 💡 **Quy tắc bỏ túi:** Read replica bất đồng bộ không phải là bản sao tức thời—nó là luồng dữ liệu nhất quán sau cùng (eventual consistency) có thể trễ so với WAL của primary. Hãy route lượt đọc ngay sau khi ghi và các bước kiểm tra phân quyền nhạy cảm về primary, trừ khi ứng dụng có cơ chế đọc nhân quả phù hợp. Trước khi promote standby, phải bảo đảm primary cũ không còn khả năng nhận ghi; tài liệu PostgreSQL mô tả cơ chế này là thứ đôi khi được gọi là STONITH. Điều bắt buộc là chỉ còn một primary có quyền ghi, không phải phải dùng một sản phẩm hay lệnh fencing cụ thể.
 
 ## Tóm tắt
 
