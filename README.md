@@ -122,9 +122,11 @@ Open `http://localhost:3000/learn`; the app mounts under `basePath` `/learn` and
 pnpm lint
 pnpm typecheck
 pnpm test
-pnpm build
+pnpm build:cloudflare
 pnpm test:e2e
 ```
+
+The site is a static export. `pnpm build:cloudflare` writes the Cloudflare Pages layout to `dist/`, and `pnpm start` serves it locally the way Pages does (`next start` does not support static exports). CI runs the E2E tests against that build.
 
 ### Content
 

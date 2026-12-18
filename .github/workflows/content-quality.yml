@@ -61,8 +61,8 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Build docs and MDX routes
-        run: pnpm build
+      - name: Build the static site (docs, MDX routes, Cloudflare Pages layout)
+        run: pnpm build:cloudflare
 
       - name: Install Chromium and dependencies
         run: pnpm exec playwright install --with-deps chromium

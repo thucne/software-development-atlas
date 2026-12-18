@@ -20,7 +20,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: process.env.CI ? `npx pnpm start -p ${port}` : `npx pnpm dev -p ${port}`,
+    command: process.env.CI ? `node scripts/serve-dist.mjs -p ${port}` : `npx pnpm dev -p ${port}`,
     url: `http://127.0.0.1:${port}/learn/docs`,
     reuseExistingServer: !process.env.CI,
   },
