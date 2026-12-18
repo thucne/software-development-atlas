@@ -14,6 +14,8 @@ describe('search runtime', () => {
     expect(searchRoute).toMatch(/export const \{\s*staticGET: GET\s*\} = createFromSource\(source,/);
     expect(searchRoute).toMatch(/export const revalidate\s*=\s*false/);
     expect(nextConfig).toContain("output: 'export'");
+    // Pure static hosting: no OpenNext/Workers runtime, which would use the Workers quota.
+    expect(nextConfig).not.toMatch(/opennext/i);
   });
 
   it('keeps the index compact: headings only, no body paragraphs', () => {

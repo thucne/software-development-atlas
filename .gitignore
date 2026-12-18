@@ -12,10 +12,5 @@ next-env.d.ts
 audit-reports/
 /dist/
 
-# OpenNext
-.open-next
-
-# wrangler files
+# wrangler local state (pages deploy)
 .wrangler
-.dev.vars*
-!.dev.vars.example
